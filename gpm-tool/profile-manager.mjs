@@ -134,9 +134,9 @@ export class ProfileManager{
  }
  async configure(settings){const id=settings.profileId;if(busy(this.views.get(id)))throw Error('Dừng profile này trước khi đổi cấu hình.');await this.register(settings);await this.profileStore(id,settings);return this.worker(id).call('settings',settings);}
  gpmStop(id){const base=this.endpoints.get(id)||this.store.value.profileRegistry?.[id]?.gpmApi||this.store.value.settings?.gpmApi||'http://localhost:9495';return this.gpmFactory(base).call('/profiles/stop/'+encodeURIComponent(id));}
- async open(settings){const id=settings.profileId,epoch=this.cancelled.get(id)||0;if(this.stoppingProfiles.has(id))throw Error('Profile đang dừng.');return this.locked(id,async()=>{
+ async open(settings,{startUrl}={}){const id=settings.profileId,epoch=this.cancelled.get(id)||0;if(this.stoppingProfiles.has(id))throw Error('Profile đang dừng.');return this.locked(id,async()=>{
   await this.configure(settings);if((this.cancelled.get(id)||0)!==epoch)return {ok:true,cancelled:true};
-  const result=await this.worker(id).call('profile-open',{proxy:settings.proxy||''});
+  const result=await this.worker(id).call('profile-open',{proxy:settings.proxy||'',...(startUrl?{startUrl}:{})});
   if((this.cancelled.get(id)||0)!==epoch){await this.gpmStop(id);return {ok:true,cancelled:true};}
   await this.register({...settings,profileName:result.profileName},'mở profile');return result;
  });}

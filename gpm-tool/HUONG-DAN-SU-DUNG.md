@@ -54,6 +54,17 @@ Profile mới nhập dùng cấu hình AI, nhịp chạy và folder ảnh đã l
 4. Có thể để trống phiên bản Chrome để tool lấy phiên bản từ profile Chrome hiện có trong GPM. Nếu không có profile tham chiếu, nhập đúng phiên bản Chrome đã cài trong GPM.
 5. Bấm **Tạo và thêm vào tool**. Tool chọn đúng profile vừa tạo, chưa mở trình duyệt hoặc chạy tự động.
 
+### Tạo acc Threads mới (tự xoay IP)
+
+Dùng khi cần đăng ký hoặc đăng nhập một tài khoản Threads mới với IP mới từ proxy điện thoại.
+
+1. App macOS: bấm **Tạo acc Threads mới…**. Dashboard: mở **Tạo profile mới**, nhập tên rồi bấm **Tạo acc Threads mới · xoay IP**.
+2. Nhập tên profile như khi tạo mới; không cần điền proxy. Phiên bản Chrome và bộ prompt/chủ đề giống **Tạo mới**.
+3. Tool gọi API xoay IP của điện thoại (thường 10–15 giây), tạo profile GPM với proxy vừa nhận, thêm vào bảng rồi mở trình duyệt vào trang đăng nhập Threads. Cả lượt thường mất 30–60 giây.
+4. Đăng ký hoặc đăng nhập Threads trong cửa sổ vừa mở. Tool chưa chạy comment tự động.
+
+Lưu ý: mọi profile dùng proxy điện thoại chung một IP. Khi xoay, các profile đang chạy qua proxy này bị ngắt 10–15 giây và đổi sang IP mới. Nếu xoay IP lỗi, tool không tạo profile. Nếu đã tạo profile nhưng chưa mở được trình duyệt, chọn profile đó rồi bấm **Mở trình duyệt**.
+
 ## 3. Nhập hoặc đổi proxy
 
 Trong hàng profile, bấm **Sửa profile**. Nhập proxy rồi bấm **Lưu profile**.

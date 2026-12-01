@@ -16,6 +16,18 @@ node --env-file=.env tools/encrypt-key.mjs
 
 Script hỏi mật khẩu 2 lần (hoặc đọc biến `HOANXU_KEY_PASSWORD`) rồi ghi lại `bundled-key.enc.json` với mã nhận dạng mới. Commit file này và phát hành bản mới; mỗi máy sẽ được hỏi mật khẩu 1 lần sau khi cập nhật. App Windows chưa có màn hình nhập mật khẩu nên bản Windows chưa đóng gói file này.
 
+## Khoá API xoay IP điện thoại
+
+Nút **Tạo acc Threads mới** gọi `https://proxy-xoay.hoanxu.com/api/rotate` bằng khoá API gửi qua header `X-API-Key`. Khoá này được mã hoá giống key AI, trong `gpm-tool/proxy-rotate-key.enc.json`, và **dùng cùng mật khẩu mở app**: nhập mật khẩu 1 lần là mở khoá cả hai. Máy đã mở khoá key AI từ trước sẽ được hỏi mật khẩu thêm 1 lần sau khi cập nhật bản có file này.
+
+Đổi khoá xoay IP: thêm `HOANXU_PROXY_API_KEY=...` vào `gpm-tool/.env`, rồi chạy từ thư mục `gpm-tool` với **đúng mật khẩu đang dùng cho key AI**:
+
+```sh
+node --env-file=.env tools/encrypt-key.mjs --proxy
+```
+
+Ai có khoá này đều xoay được IP và đọc được mật khẩu proxy, nên chỉ commit file đã mã hoá.
+
 ## Nhập key trong app
 
 Mở **Cài đặt chung**, điền **API key**, chọn model rồi bấm **Lưu cho tất cả profile** nếu muốn dùng key khác key đi kèm. Để trống ô key khi sửa các cài đặt khác sẽ giữ key đã lưu. Extension có ô API key riêng trong giao diện cấu hình.
@@ -45,9 +57,10 @@ Không điền key thật vào `.env.example`. `.env` và thư mục dữ liệu
 | GPM Local API | Không | Nhập URL/cổng trong Cài đặt chung |
 | CDP của trình duyệt GPM | Không | Tool lấy khi mở profile |
 | Proxy có xác thực | Có username/password nếu nhà cung cấp yêu cầu | Nhập riêng cho từng profile |
+| API xoay IP điện thoại | Có, `X-API-Key` | Mã hoá trong `proxy-rotate-key.enc.json`, mở bằng mật khẩu app |
 | GitHub Actions tạo release | `GITHUB_TOKEN` do GitHub tự cấp | Không cần tự điền token vào code |
 | Cập nhật từ xa trong app | Không | Đọc GitHub Releases công khai; không lưu GitHub token |
 
 ## Chuẩn bị repository công khai
 
-Commit source, `.env.example` và `gpm-tool/bundled-key.enc.json` (chỉ chứa key đã mã hoá). Không commit `.env`, thư mục `data`, SQLite, cookie, file export phiên Threads, `.build` hoặc `release`. Bản EXE cũ từng build bằng key nhúng chưa mã hoá phải giữ riêng và không upload lại.
+Commit source, `.env.example`, `gpm-tool/bundled-key.enc.json` và `gpm-tool/proxy-rotate-key.enc.json` (chỉ chứa khoá đã mã hoá). Không commit `.env`, thư mục `data`, SQLite, cookie, file export phiên Threads, `.build` hoặc `release`. Bản EXE cũ từng build bằng key nhúng chưa mã hoá phải giữ riêng và không upload lại.

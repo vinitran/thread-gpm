@@ -16,7 +16,7 @@ function markDirty(){if(!loaded)return;renderSettingsIdentity();const changed=di
 function renderControls(){renderLoading();renderImportSelection();renderActionControls();if(!snapshot)return;const busy=requestBusy||!!snapshot.operation;
  for(const id of ['save','load-models','check-images','default-images','import-prompt'])$(id).disabled=busy;
  $('gpm-address').disabled=busy;
- for(const id of ['export-profiles','download-profile-list','export-profile-scope','export-profile-kind','profiles-import-browser-version','profile-add-toggle','add-profile','create-profile','new-profile-name','new-profile-proxy','new-profile-version','import-profiles','pick-gpm-profiles','profiles-import-preview','profiles-import-live','profiles-import-search','profiles-import-group','profiles-import-search-button','profiles-file','profiles-import-text'])$(id).disabled=busy;
+ for(const id of ['export-profiles','download-profile-list','export-profile-scope','export-profile-kind','profiles-import-browser-version','profile-add-toggle','add-profile','create-profile','create-threads-account','new-profile-name','new-profile-proxy','new-profile-version','import-profiles','pick-gpm-profiles','profiles-import-preview','profiles-import-live','profiles-import-search','profiles-import-group','profiles-import-search-button','profiles-file','profiles-import-text'])$(id).disabled=busy;
  $('profiles-import-confirm').disabled=busy||!importPreview||!document.querySelector('#profiles-import-rows input:checked');
  $('import-select-all').disabled=busy||!document.querySelector('#profiles-import-rows input:not(:disabled)');
  for(const id of fields)$(id).disabled=busy;renderExportScope();
@@ -143,6 +143,15 @@ $('create-profile').onclick=()=>run(async()=>{
   $('create-profile-status').textContent='Đã tạo '+r.profile.name+'. Bấm Mở trình duyệt để đăng nhập Threads.'+(pending?' Các cài đặt đang sửa được giữ lại; bấm Lưu để áp dụng cho tất cả profile.':'');
   $('new-profile-name').value='';$('new-profile-proxy').value='';
  }catch(e){$('create-profile-status').textContent='Không tạo được profile: '+e.message;throw e;}
+});
+$('create-threads-account').onclick=()=>run(async()=>{
+ $('create-profile-status').textContent='Đang xoay IP điện thoại, tạo profile và mở Threads… (thường 30–60 giây)';
+ try{
+  const r=await api('threads-account-create',{name:$('new-profile-name').value,browserVersion:$('new-profile-version').value});
+  snapshot.selectedProfileId=r.profile.id;focusedProfile=r.profile.id;addedProfiles([r.profile.id],'Đã tạo '+r.profile.name);
+  $('create-profile-status').textContent='Đã tạo '+r.profile.name+' · IP '+r.ip+(r.opened?'. Trình duyệt đã mở trang Threads, hãy đăng ký hoặc đăng nhập.':'. Chưa mở trình duyệt; bấm Mở trình duyệt.');
+  $('new-profile-name').value='';
+ }catch(e){$('create-profile-status').textContent='Không tạo được acc mới: '+e.message;throw e;}
 });
 $('edit-profile-cancel').onclick=()=>{editingProfile=null;$('edit-profile-panel').hidden=true;};
 $('edit-profile-save').onclick=()=>run(async()=>{

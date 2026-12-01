@@ -21,6 +21,7 @@ import {Updater,VERSION,updateRepository,assertUpdateIdle} from './updates.mjs';
 import {ExtensionBridge} from './extension-bridge.mjs';
 import {stageManagedExtension,extensionArguments,connectManagedExtension,MANAGED_EXTENSION_ID} from './managed-extension.mjs';
 import {loadBundledKey,decryptKey} from './bundled-key.mjs';
+import {rotateProxy,ROTATE_KEY_FILE,THREADS_SIGNUP_URL} from './proxy-rotate.mjs';
 let port=Number(process.env.PORT||4317);const isWorker=process.env.GPM_TOOL_WORKER==='1',dataDir=path.resolve(process.env.GPM_TOOL_DATA||path.join(root,'data'));
 await fs.mkdir(dataDir,{recursive:true});
 const lockPath=path.join(dataDir,'process.lock');
@@ -42,21 +43,25 @@ if(!isWorker&&store.value.modelRevision!==MODEL_REVISION){
  await store.set({settings:{...store.value.settings,model:DEFAULT_MODEL},...(shared?{sharedSettings:{...shared,model:DEFAULT_MODEL}}:{}),modelRevision:MODEL_REVISION});
 }
 // Key AI đi kèm app: chỉ bộ chạy chính kiểm tra; worker nhận key qua cài đặt dùng chung.
-let bundledKey=null,unlockFailures=0,unlocking=false;
-if(!isWorker){try{bundledKey=await loadBundledKey();}catch(e){console.error('Không đọc được key AI đi kèm: '+e.message);}}
-const keyLocked=()=>!!bundledKey&&store.value.bundledKeyId!==bundledKey.id;
-const LOCKED_ROUTES=new Set(['/api/start','/api/profiles-start','/api/profiles-start-extension','/api/dry-run','/api/profile-dry-run','/api/models']);
+// Khoá API xoay IP đi kèm cũng mã hoá bằng cùng mật khẩu; một lần nhập mở khoá cả hai.
+let bundledKey=null,rotateKeyBundle=null,unlockFailures=0,unlocking=false;
+if(!isWorker){
+ try{bundledKey=await loadBundledKey();}catch(e){console.error('Không đọc được key AI đi kèm: '+e.message);}
+ try{rotateKeyBundle=await loadBundledKey(ROTATE_KEY_FILE);}catch(e){console.error('Không đọc được khoá xoay IP đi kèm: '+e.message);}
+}
+const keyLocked=()=>(!!bundledKey&&store.value.bundledKeyId!==bundledKey.id)||(!!rotateKeyBundle&&store.value.proxyRotateKeyId!==rotateKeyBundle.id);
+const LOCKED_ROUTES=new Set(['/api/start','/api/profiles-start','/api/profiles-start-extension','/api/dry-run','/api/profile-dry-run','/api/models','/api/threads-account-create']);
 async function unlockBundledKey(password){
- if(!bundledKey)throw Error('Bản app này không có key AI đi kèm.');
+ if(!bundledKey&&!rotateKeyBundle)throw Error('Bản app này không có key AI đi kèm.');
  if(unlocking)throw Error('Đang kiểm tra mật khẩu, đợi một chút.');
  unlocking=true;
  try{
   if(unlockFailures)await new Promise(resolve=>setTimeout(resolve,Math.min(10000,1000*unlockFailures)));
-  let apiKey;try{apiKey=await decryptKey(bundledKey,password);}catch(e){unlockFailures++;throw e;}
+  let apiKey,rotateKey;try{apiKey=bundledKey?await decryptKey(bundledKey,password):null;rotateKey=rotateKeyBundle?await decryptKey(rotateKeyBundle,password):null;}catch(e){unlockFailures++;throw e;}
   unlockFailures=0;
   return await exclusive('mở khoá key AI',async()=>{
    const shared=store.value.sharedSettings;
-   await store.set({settings:{...store.value.settings,apiKey},...(shared?{sharedSettings:{...shared,apiKey}}:{}),bundledKeyId:bundledKey.id});
+   await store.set({...(bundledKey?{settings:{...store.value.settings,apiKey},...(shared?{sharedSettings:{...shared,apiKey}}:{}),bundledKeyId:bundledKey.id}:{}),...(rotateKeyBundle?{proxyRotateKey:rotateKey,proxyRotateKeyId:rotateKeyBundle.id}:{})});
    const results=manager?await manager.resyncSharedSettings():[];
    return {ok:true,results};
   });
@@ -73,6 +78,15 @@ browser.onDisconnected=()=>broadcast();
 function broadcast(){if(isWorker&&process.connected)process.send({type:'view',view:view()});const message='data: '+JSON.stringify(view())+'\n\n';for(const response of clients){if(response.writableLength>1024*1024){response.destroy();clients.delete(response);}else response.write(message);}}
 store.subscribe(()=>{clearTimeout(publishing);publishing=setTimeout(broadcast,150);});
 const heartbeat=setInterval(()=>{for(const res of clients)res.write(': heartbeat\n\n');},15000);heartbeat.unref();
+async function createToolProfile(input,rawProxy,action){
+ const old=store.value.sharedSettings||store.value.settings;
+ const settingPresetId=input.settingPresetId||DEFAULT_PRESET_ID;getPreset(store.value.settingsPresets,settingPresetId);
+ const gpmApi=input.gpmApi||old.gpmApi||'http://localhost:9495';
+ const profile=await new GpmApi(gpmApi).create({name:input.name,rawProxy,browserVersion:input.browserVersion??'',sourceProfileId:store.value.settings.profileId||''});
+ const settings=manager.effectiveSettings({...old,settingPresetId,profileId:profile.id,profileName:profile.name,proxy:profile.proxy,gpmApi,cdp:'http://127.0.0.1:9222/'});
+ await store.set({settings});await manager.register(settings,action);
+ broadcast();return {profile,settings};
+}
 async function exclusive(name,fn){if(operation)throw Error('Đang xử lý '+operation+'.');operation=name;broadcast();try{return await fn();}finally{operation=null;broadcast();}}
 async function body(req,limit=100000){let data='';for await(const chunk of req){data+=chunk;if(Buffer.byteLength(data)>limit)throw Error('Request quá lớn');}return data?JSON.parse(data):{};}
 function json(res,value,status=200){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));}
@@ -225,13 +239,22 @@ const server=http.createServer(async(req,res)=>{
    if(manager&&url.pathname==='/api/profile-delete')return json(res,await manager.remove(input.id));
    if(manager&&url.pathname==='/api/profile-create'){
     return json(res,await exclusive('tạo profile mới',async()=>{
-     const old=store.value.sharedSettings||store.value.settings;
-     const settingPresetId=input.settingPresetId||DEFAULT_PRESET_ID;getPreset(store.value.settingsPresets,settingPresetId);
-     const gpmApi=input.gpmApi||old.gpmApi||'http://localhost:9495';
-     const profile=await new GpmApi(gpmApi).create({name:input.name,rawProxy:input.proxy??'',browserVersion:input.browserVersion??'',sourceProfileId:store.value.settings.profileId||''});
-     const settings=manager.effectiveSettings({...old,settingPresetId,profileId:profile.id,profileName:profile.name,proxy:profile.proxy,gpmApi,cdp:'http://127.0.0.1:9222/'});
-     await store.set({settings});await manager.register(settings,'tạo profile');
-     broadcast();return {ok:true,profile,settings:publicSettings(settings)};
+     const {profile,settings}=await createToolProfile(input,input.proxy??'','tạo profile');
+     return {ok:true,profile,settings:publicSettings(settings)};
+    }));
+   }
+   if(manager&&url.pathname==='/api/threads-account-create'){
+    return json(res,await exclusive('tạo acc Threads mới',async()=>{
+     const name=typeof input.name==='string'?input.name.trim():'';
+     if(!name||name.length>100||/[\x00-\x1f]/.test(name))throw Error('Tên profile cần 1–100 ký tự.');
+     if(!rotateKeyBundle)throw Error('Bản app này chưa có khoá API xoay IP.');
+     const rotated=await rotateProxy(store.value.proxyRotateKey,process.env.HOANXU_PROXY_ROTATE_URL?{endpoint:process.env.HOANXU_PROXY_ROTATE_URL}:{});
+     const {profile,settings}=await createToolProfile({name,browserVersion:input.browserVersion,settingPresetId:input.settingPresetId},rotated.proxy,'tạo acc Threads mới · IP '+(rotated.ip||'mới'));
+     let opened;
+     try{opened=await manager.open(settings,{startUrl:THREADS_SIGNUP_URL});}
+     catch(e){throw Error('Đã tạo profile '+profile.name+' với IP '+(rotated.ip||'mới')+' nhưng chưa mở được trình duyệt: '+redact(e.message,settings)+' Chọn profile rồi bấm Mở trình duyệt để thử lại.');}
+     broadcast();
+     return {ok:true,profile:{id:profile.id,name:profile.name},ip:rotated.ip,oldIp:rotated.oldIp,opened:!opened?.cancelled,settings:publicSettings(settings)};
     }));
    }
    if(url.pathname==='/api/gpm-check')return json(res,await checkGpmConnection(input.gpmApi||(store.value.sharedSettings||store.value.settings).gpmApi));
@@ -272,7 +295,12 @@ const server=http.createServer(async(req,res)=>{
      if(engine==='extension')result=await enableExtension(configured,result,openEpoch,staged);
      else{extensionBridge?.close();extensionBridge=null;browser.extensionBridge=null;await connect();await store.set({executionMode:'direct'});}
      browser.profileId=result.profileId;openedProfile={id:result.profileId,gpmApi:configured.gpmApi,proxy:raw};
-     return {ok:true,...result,hasProxy:!!raw,engine};
+     // Tạo acc mới: mở sẵn trang Threads. Chỉ nhận địa chỉ threads.com; lỗi tải trang không làm hỏng lượt mở.
+     let startPage;
+     if(engine==='direct'&&typeof input.startUrl==='string'&&/^https:\/\/www\.threads\.com\//.test(input.startUrl)){
+      try{await browser.create({url:input.startUrl});startPage=input.startUrl;}catch(e){startPage='lỗi: '+e.message;}
+     }
+     return {ok:true,...result,hasProxy:!!raw,engine,...(startPage?{startPage}:{})};
     }));
    }
    if(isWorker&&url.pathname==='/api/extension-reconnect'){
