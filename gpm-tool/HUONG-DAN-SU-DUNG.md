@@ -60,8 +60,8 @@ Dùng khi cần đăng ký hoặc đăng nhập một tài khoản Threads mới
 
 1. App macOS: bấm **Tạo acc Threads mới…**. Dashboard: mở **Tạo profile mới**, nhập tên rồi bấm **Tạo acc Threads mới · xoay IP**.
 2. Nhập tên profile như khi tạo mới; không cần điền proxy. Phiên bản Chrome và bộ prompt/chủ đề giống **Tạo mới**.
-3. Tool gọi API xoay IP của điện thoại (thường 10–15 giây), tạo profile GPM với proxy vừa nhận, thêm vào bảng rồi mở trình duyệt vào trang đăng nhập Threads. Cả lượt thường mất 30–60 giây.
-4. Đăng ký hoặc đăng nhập Threads trong cửa sổ vừa mở. Tool chưa chạy comment tự động.
+3. Tool gọi API xoay IP của điện thoại (thường 10–15 giây), tạo profile GPM với proxy vừa nhận, thêm vào bảng rồi mở trình duyệt của profile. Cả lượt thường mất 30–60 giây.
+4. Tự vào Threads trong cửa sổ vừa mở để đăng ký hoặc đăng nhập. Tool chưa chạy comment tự động.
 
 Lưu ý: mọi profile dùng proxy điện thoại chung một IP. Khi xoay, các profile đang chạy qua proxy này bị ngắt 10–15 giây và đổi sang IP mới. Nếu xoay IP lỗi, tool không tạo profile. Nếu đã tạo profile nhưng chưa mở được trình duyệt, chọn profile đó rồi bấm **Mở trình duyệt**.
 

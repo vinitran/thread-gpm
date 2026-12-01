@@ -4,7 +4,6 @@ import {proxy as checkProxy} from './gpm-api.mjs';
 // API chờ xoay xong mới trả lời (thường 10–15 giây, tối đa 90 giây); 202 nghĩa là vẫn đang xoay.
 export const ROTATE_ENDPOINT='https://proxy-xoay.hoanxu.com/api/rotate';
 export const ROTATE_KEY_FILE=new URL('./proxy-rotate-key.enc.json',import.meta.url);
-export const THREADS_SIGNUP_URL='https://www.threads.com/login';
 
 const ERRORS={
  401:'Khoá API xoay IP sai hoặc đã bị thu hồi.',

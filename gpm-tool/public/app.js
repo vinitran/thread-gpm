@@ -145,11 +145,11 @@ $('create-profile').onclick=()=>run(async()=>{
  }catch(e){$('create-profile-status').textContent='Không tạo được profile: '+e.message;throw e;}
 });
 $('create-threads-account').onclick=()=>run(async()=>{
- $('create-profile-status').textContent='Đang xoay IP điện thoại, tạo profile và mở Threads… (thường 30–60 giây)';
+ $('create-profile-status').textContent='Đang xoay IP điện thoại, tạo profile và mở trình duyệt… (thường 30–60 giây)';
  try{
   const r=await api('threads-account-create',{name:$('new-profile-name').value,browserVersion:$('new-profile-version').value});
   snapshot.selectedProfileId=r.profile.id;focusedProfile=r.profile.id;addedProfiles([r.profile.id],'Đã tạo '+r.profile.name);
-  $('create-profile-status').textContent='Đã tạo '+r.profile.name+' · IP '+r.ip+(r.opened?'. Trình duyệt đã mở trang Threads, hãy đăng ký hoặc đăng nhập.':'. Chưa mở trình duyệt; bấm Mở trình duyệt.');
+  $('create-profile-status').textContent='Đã tạo '+r.profile.name+' · IP '+r.ip+(r.opened?'. Đã mở trình duyệt.':'. Chưa mở trình duyệt; bấm Mở trình duyệt.');
   $('new-profile-name').value='';
  }catch(e){$('create-profile-status').textContent='Không tạo được acc mới: '+e.message;throw e;}
 });

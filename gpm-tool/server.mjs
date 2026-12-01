@@ -21,7 +21,7 @@ import {Updater,VERSION,updateRepository,assertUpdateIdle} from './updates.mjs';
 import {ExtensionBridge} from './extension-bridge.mjs';
 import {stageManagedExtension,extensionArguments,connectManagedExtension,MANAGED_EXTENSION_ID} from './managed-extension.mjs';
 import {loadBundledKey,decryptKey} from './bundled-key.mjs';
-import {rotateProxy,ROTATE_KEY_FILE,THREADS_SIGNUP_URL} from './proxy-rotate.mjs';
+import {rotateProxy,ROTATE_KEY_FILE} from './proxy-rotate.mjs';
 let port=Number(process.env.PORT||4317);const isWorker=process.env.GPM_TOOL_WORKER==='1',dataDir=path.resolve(process.env.GPM_TOOL_DATA||path.join(root,'data'));
 await fs.mkdir(dataDir,{recursive:true});
 const lockPath=path.join(dataDir,'process.lock');
@@ -251,7 +251,7 @@ const server=http.createServer(async(req,res)=>{
      const rotated=await rotateProxy(store.value.proxyRotateKey,process.env.HOANXU_PROXY_ROTATE_URL?{endpoint:process.env.HOANXU_PROXY_ROTATE_URL}:{});
      const {profile,settings}=await createToolProfile({name,browserVersion:input.browserVersion,settingPresetId:input.settingPresetId},rotated.proxy,'tạo acc Threads mới · IP '+(rotated.ip||'mới'));
      let opened;
-     try{opened=await manager.open(settings,{startUrl:THREADS_SIGNUP_URL});}
+     try{opened=await manager.open(settings);}
      catch(e){throw Error('Đã tạo profile '+profile.name+' với IP '+(rotated.ip||'mới')+' nhưng chưa mở được trình duyệt: '+redact(e.message,settings)+' Chọn profile rồi bấm Mở trình duyệt để thử lại.');}
      broadcast();
      return {ok:true,profile:{id:profile.id,name:profile.name},ip:rotated.ip,oldIp:rotated.oldIp,opened:!opened?.cancelled,settings:publicSettings(settings)};
@@ -295,12 +295,7 @@ const server=http.createServer(async(req,res)=>{
      if(engine==='extension')result=await enableExtension(configured,result,openEpoch,staged);
      else{extensionBridge?.close();extensionBridge=null;browser.extensionBridge=null;await connect();await store.set({executionMode:'direct'});}
      browser.profileId=result.profileId;openedProfile={id:result.profileId,gpmApi:configured.gpmApi,proxy:raw};
-     // Tạo acc mới: mở sẵn trang Threads. Chỉ nhận địa chỉ threads.com; lỗi tải trang không làm hỏng lượt mở.
-     let startPage;
-     if(engine==='direct'&&typeof input.startUrl==='string'&&/^https:\/\/www\.threads\.com\//.test(input.startUrl)){
-      try{await browser.create({url:input.startUrl});startPage=input.startUrl;}catch(e){startPage='lỗi: '+e.message;}
-     }
-     return {ok:true,...result,hasProxy:!!raw,engine,...(startPage?{startPage}:{})};
+     return {ok:true,...result,hasProxy:!!raw,engine};
     }));
    }
    if(isWorker&&url.pathname==='/api/extension-reconnect'){
