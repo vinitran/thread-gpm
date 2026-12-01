@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {rotateProxy} from './proxy-rotate.mjs';
+import {rotateProxy,probeProxy,waitForProxy} from './proxy-rotate.mjs';
 
 const ok={ok:true,state:'done',changed:true,ip:'171.253.232.116',oldIp:'27.67.136.16',newIp:'171.253.232.116',seconds:12,
  proxy:{host:'157.66.218.113',port:62628,username:'u1',password:'p1',line:'157.66.218.113:62628:u1:p1',http:'http://u1:p1@157.66.218.113:62628'}};
@@ -35,4 +35,23 @@ test('rotate explains API errors without leaking the key',async()=>{
  await assert.rejects(rotateProxy('k',{fetch:fake(reply(200,{ok:true})).fetch,...fast}),/không trả thông tin proxy/);
  await assert.rejects(rotateProxy('k',{fetch:fake(new Error('ECONNREFUSED')).fetch,...fast}),/Không gọi được API xoay IP: ECONNREFUSED/);
  await assert.rejects(rotateProxy('',{fetch:fake().fetch}),/chưa có khoá API xoay IP/);
+});
+
+test('probeProxy sends an authenticated absolute-URL request through the proxy',async()=>{
+ const {default:http}=await import('node:http');const seen=[];
+ const server=http.createServer((req,res)=>{seen.push({url:req.url,auth:req.headers['proxy-authorization']});if(req.headers['proxy-authorization']!=='Basic '+Buffer.from('u1:p:1').toString('base64')){res.writeHead(407);return res.end();}res.end('27.65.160.199\n');});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));const port=server.address().port;
+ try{
+  assert.equal(await probeProxy(`127.0.0.1:${port}:u1:p:1`),'27.65.160.199');
+  assert.equal(seen[0].url,'http://ipv4.icanhazip.com/');
+  await assert.rejects(probeProxy(`127.0.0.1:${port}:u1:wrong`),/HTTP 407/);
+ }finally{server.close();}
+});
+
+test('waitForProxy retries until the proxy shows the rotated IP',async()=>{
+ let t=0;const answers=[Error('ECONNRESET'),'27.67.136.16','27.65.160.199'],waits=[];
+ const r=await waitForProxy('h:1:u:p',{expectIp:'27.65.160.199',probe:async()=>{const a=answers.shift();if(a instanceof Error)throw a;return a;},wait:async ms=>{waits.push(ms);t+=ms;},now:()=>t});
+ assert.deepEqual(r,{ready:true,ip:'27.65.160.199'});assert.equal(waits.length,2);
+ t=0;const down=await waitForProxy('h:1:u:p',{timeoutMs:10000,intervalMs:3000,probe:async()=>{throw Error('quá thời gian chờ');},wait:async ms=>{t+=ms;},now:()=>t});
+ assert.deepEqual(down,{ready:false,error:'quá thời gian chờ'});
 });
