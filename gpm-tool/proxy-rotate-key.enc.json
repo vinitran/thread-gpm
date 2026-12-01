@@ -1,0 +1,18 @@
+{
+  "format": "hoanxu-bundled-key",
+  "version": 1,
+  "id": "21a6cd1190b508b9",
+  "kdf": {
+    "name": "scrypt",
+    "N": 262144,
+    "r": 8,
+    "p": 1,
+    "salt": "zPSTvUd5ryZVZpWrrao4Cw=="
+  },
+  "cipher": {
+    "name": "aes-256-gcm",
+    "iv": "8gl9vzlPgfvfaTLQ",
+    "tag": "ZzTX2DW0+cMLYUdaY0w23Q==",
+    "data": "ZKsaX6rruSMjaes/0SK/OYFYQz6PELahh+RuonhZHfYw+5T2Hsu1szv/7hz2Ay5H"
+  }
+}
