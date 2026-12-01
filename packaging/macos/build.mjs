@@ -18,7 +18,9 @@ async function run(command,args,cwd=root){await new Promise((resolve,reject)=>{c
 async function copy(relative){const dest=path.join(payload,relative);await fs.mkdir(path.dirname(dest),{recursive:true});await fs.copyFile(path.join(root,relative),dest);}
 await fs.mkdir(work,{recursive:true});await fs.mkdir(out,{recursive:true});await fs.rm(app,{recursive:true,force:true});await fs.mkdir(path.join(contents,'MacOS'),{recursive:true});await fs.mkdir(payload,{recursive:true});
 for(const name of await fs.readdir(path.join(root,'gpm-tool')))if(name.endsWith('.mjs')&&!/test|smoke/.test(name))await copy('gpm-tool/'+name);
-for(const name of ['package.json','package-lock.json','HUONG-DAN-SU-DUNG.md','bundled-key.enc.json','proxy-rotate-key.enc.json'])await copy('gpm-tool/'+name);
+for(const name of ['package.json','package-lock.json','HUONG-DAN-SU-DUNG.md','bundled-key.enc.json'])await copy('gpm-tool/'+name);
+// Khoá xoay IP mã hoá là tuỳ chọn: thiếu file thì nút Tạo acc Threads mới báo chưa có khoá.
+try{await copy('gpm-tool/proxy-rotate-key.enc.json');}catch(e){if(e.code!=='ENOENT')throw e;console.warn('Chưa có gpm-tool/proxy-rotate-key.enc.json · bản này chưa kèm khoá xoay IP.');}
 await fs.writeFile(path.join(payload,'package.json'),JSON.stringify({private:true,type:'module'}));
 await fs.writeFile(path.join(payload,'release-config.json'),JSON.stringify({repository:repo,updatesEnabled:process.env.GPM_UPDATES_ENABLED!=='0'}));
 await fs.cp(path.join(root,'gpm-tool/public'),path.join(payload,'gpm-tool/public'),{recursive:true});
