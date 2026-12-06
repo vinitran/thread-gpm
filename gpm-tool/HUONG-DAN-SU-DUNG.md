@@ -65,6 +65,16 @@ Dùng khi cần đăng ký hoặc đăng nhập một tài khoản Threads mới
 
 Lưu ý: mọi profile dùng proxy điện thoại chung một IP. Khi xoay, các profile đang chạy qua proxy này bị ngắt 10–15 giây và đổi sang IP mới. Nếu xoay IP lỗi, tool không tạo profile. Nếu đã tạo profile nhưng chưa mở được trình duyệt, chọn profile đó rồi bấm **Mở trình duyệt**.
 
+### Mở profile với IP mới
+
+Chọn đúng 1 profile rồi bấm **Mở · xoay IP mới** (cạnh **Mở trình duyệt**). Mỗi lần bấm, tool:
+
+1. Đóng trình duyệt của profile nếu đang mở.
+2. Gọi API xoay IP điện thoại và đợi proxy ra đúng IP mới.
+3. Gán proxy điện thoại cho profile trong GPM rồi mở trình duyệt. Dòng trạng thái hiện IP cũ và IP mới.
+
+Nút bị tắt khi chọn nhiều profile. Profile đang chạy tự động phải bấm **Dừng & đóng** trước. Lưu ý về việc ngắt kết nối khi xoay giống mục trên: mọi profile dùng proxy điện thoại đều đổi sang IP mới.
+
 ## 3. Nhập hoặc đổi proxy
 
 Trong hàng profile, bấm **Sửa profile**. Nhập proxy rồi bấm **Lưu profile**.

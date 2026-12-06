@@ -50,7 +50,7 @@ if(!isWorker){
  try{rotateKeyBundle=await loadBundledKey(ROTATE_KEY_FILE);}catch(e){console.error('Không đọc được khoá xoay IP đi kèm: '+e.message);}
 }
 const keyLocked=()=>(!!bundledKey&&store.value.bundledKeyId!==bundledKey.id)||(!!rotateKeyBundle&&store.value.proxyRotateKeyId!==rotateKeyBundle.id);
-const LOCKED_ROUTES=new Set(['/api/start','/api/profiles-start','/api/profiles-start-extension','/api/dry-run','/api/profile-dry-run','/api/models','/api/threads-account-create']);
+const LOCKED_ROUTES=new Set(['/api/start','/api/profiles-start','/api/profiles-start-extension','/api/dry-run','/api/profile-dry-run','/api/models','/api/threads-account-create','/api/profile-open-rotated']);
 async function unlockBundledKey(password){
  if(!bundledKey&&!rotateKeyBundle)throw Error('Bản app này không có key AI đi kèm.');
  if(unlocking)throw Error('Đang kiểm tra mật khẩu, đợi một chút.');
@@ -87,6 +87,24 @@ async function createToolProfile(input,rawProxy,action){
  const settings=manager.effectiveSettings({...old,settingPresetId,profileId:profile.id,profileName:profile.name,proxy:profile.proxy,gpmApi,cdp:'http://127.0.0.1:9222/'});
  await store.set({settings});await manager.register(settings,action);
  broadcast();return {profile,settings};
+}
+// Xoay IP điện thoại, đợi proxy ra đúng IP mới; trả proxy để gán cho profile.
+async function rotatePhoneProxy(){
+ if(!rotateKeyBundle)throw Error('Bản app này chưa có khoá API xoay IP.');
+ const rotated=await rotateProxy(store.value.proxyRotateKey,process.env.HOANXU_PROXY_ROTATE_URL?{endpoint:process.env.HOANXU_PROXY_ROTATE_URL}:{});
+ // API báo xoay xong trước khi đường proxy thông hẳn; đợi proxy ra đúng IP mới rồi mới mở profile.
+ const ready=await waitForProxy(rotated.proxy,{expectIp:rotated.ip,timeoutMs:proxyWaitMs});
+ return {...rotated,ready};
+}
+// GPM tự kiểm tra proxy trước khi mở; proxy vừa xoay có thể chưa qua được lần đầu nên thử lại tối đa 3 lần.
+async function openWithRotatedProxy(settings,rotated,failPrefix){
+ for(let attempt=1;;attempt++){
+  try{return await manager.open(settings);}
+  catch(e){
+   if(/ProxyCheckFailed/i.test(e.message)&&attempt<3){await new Promise(r=>setTimeout(r,proxyRetryMs));await waitForProxy(rotated.proxy,{expectIp:rotated.ip,timeoutMs:proxyWaitMs/3});continue;}
+   throw Error(failPrefix+redact(e.message,settings)+(rotated.ready.ready?'':' Proxy chưa phản hồi sau khi xoay ('+redact(rotated.ready.error||'',settings)+').')+' Chọn profile rồi bấm Mở trình duyệt để thử lại.');
+  }
+ }
 }
 async function exclusive(name,fn){if(operation)throw Error('Đang xử lý '+operation+'.');operation=name;broadcast();try{return await fn();}finally{operation=null;broadcast();}}
 async function body(req,limit=100000){let data='';for await(const chunk of req){data+=chunk;if(Buffer.byteLength(data)>limit)throw Error('Request quá lớn');}return data?JSON.parse(data):{};}
@@ -248,22 +266,28 @@ const server=http.createServer(async(req,res)=>{
     return json(res,await exclusive('tạo acc Threads mới',async()=>{
      const name=typeof input.name==='string'?input.name.trim():'';
      if(!name||name.length>100||/[\x00-\x1f]/.test(name))throw Error('Tên profile cần 1–100 ký tự.');
-     if(!rotateKeyBundle)throw Error('Bản app này chưa có khoá API xoay IP.');
-     const rotated=await rotateProxy(store.value.proxyRotateKey,process.env.HOANXU_PROXY_ROTATE_URL?{endpoint:process.env.HOANXU_PROXY_ROTATE_URL}:{});
-     // API báo xoay xong trước khi đường proxy thông hẳn; đợi proxy ra đúng IP mới rồi mới tạo và mở profile.
-     const ready=await waitForProxy(rotated.proxy,{expectIp:rotated.ip,timeoutMs:proxyWaitMs});
+     const rotated=await rotatePhoneProxy();
      const {profile,settings}=await createToolProfile({name,browserVersion:input.browserVersion,settingPresetId:input.settingPresetId},rotated.proxy,'tạo acc Threads mới · IP '+(rotated.ip||'mới'));
-     let opened;
-     for(let attempt=1;;attempt++){
-      try{opened=await manager.open(settings);break;}
-      catch(e){
-       // GPM tự kiểm tra proxy trước khi mở; proxy vừa xoay có thể chưa qua được lần đầu.
-       if(/ProxyCheckFailed/i.test(e.message)&&attempt<3){await new Promise(r=>setTimeout(r,proxyRetryMs));await waitForProxy(rotated.proxy,{expectIp:rotated.ip,timeoutMs:proxyWaitMs/3});continue;}
-       throw Error('Đã tạo profile '+profile.name+' với IP '+(rotated.ip||'mới')+' nhưng chưa mở được trình duyệt: '+redact(e.message,settings)+(ready.ready?'':' Proxy chưa phản hồi sau khi xoay ('+redact(ready.error||'',settings)+').')+' Chọn profile rồi bấm Mở trình duyệt để thử lại.');
-      }
-     }
+     const opened=await openWithRotatedProxy(settings,rotated,'Đã tạo profile '+profile.name+' với IP '+(rotated.ip||'mới')+' nhưng chưa mở được trình duyệt: ');
      broadcast();
      return {ok:true,profile:{id:profile.id,name:profile.name},ip:rotated.ip,oldIp:rotated.oldIp,opened:!opened?.cancelled,settings:publicSettings(settings)};
+    }));
+   }
+   if(manager&&url.pathname==='/api/profile-open-rotated'){
+    return json(res,await exclusive('xoay IP và mở profile',async()=>{
+     const id=input.profileId;
+     if(typeof id!=='string'||!store.value.profileRegistry?.[id])throw Error('Chọn 1 profile đã thêm vào tool.');
+     const view=manager.rows().find(p=>p.id===id)?.view;
+     if(['running','stopping'].includes(view?.state?.status))throw Error('Profile đang chạy tự động; bấm Dừng & đóng trước khi xoay IP.');
+     const saved=(await manager.profileStore(id)).value.settings;if(!saved?.profileId)throw Error('Profile chưa có cấu hình.');
+     // Đóng trình duyệt đang mở (nếu có) để lần mở này dùng hẳn IP mới.
+     await manager.gpmStop(id).catch(()=>{});
+     const rotated=await rotatePhoneProxy();
+     const settings=validateSettings({...saved,proxy:rotated.proxy},saved);
+     await store.set({settings});
+     const opened=await openWithRotatedProxy(settings,rotated,'Đã xoay IP '+(rotated.ip||'mới')+' nhưng chưa mở được '+(saved.profileName||id)+': ');
+     broadcast();
+     return {ok:true,profileId:id,profileName:opened?.profileName||saved.profileName||id,ip:rotated.ip,oldIp:rotated.oldIp,opened:!opened?.cancelled};
     }));
    }
    if(url.pathname==='/api/gpm-check')return json(res,await checkGpmConnection(input.gpmApi||(store.value.sharedSettings||store.value.settings).gpmApi));
