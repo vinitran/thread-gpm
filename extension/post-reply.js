@@ -151,7 +151,7 @@ export async function checkReply(url,onProgress=()=>{},options={}){
  * (â ă ê ô ơ ư đ) and one for a tone, plus Shift for capitals and shifted symbols. An emoji is picked instead.
  */
 export function keystrokes(c){
-  if(/\p{Extended_Pictographic}/u.test(c))return 0;
+  if(/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(c))return 0;
   const d=c.normalize('NFD');let n=1;
   if(/[\u0300\u0301\u0303\u0309\u0323]/u.test(d))n++;
   if(/[\u0302\u0306\u031B]/u.test(d)||/[đĐ]/u.test(c))n++;

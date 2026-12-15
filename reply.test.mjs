@@ -453,7 +453,7 @@ test('verification browser errors are recorded without turning a clicked Post in
 
 test('typing time follows Telex keys: tone and shape letters take longer, emoji waits for the picker',async()=>{
  const {keystrokes}=await import('./extension/post-reply.js');
- assert.deepEqual(['a','á','ê','ệ','đ','A','?','😎',' '].map(keystrokes),[1,2,2,3,2,1.5,1.5,0,1]);
+ assert.deepEqual(['a','á','ê','ệ','đ','A','?','😎','🇻🇳',' '].map(keystrokes),[1,2,2,3,2,1.5,1.5,0,0,1]);
  const timing=async text=>{const waits=[];await typeReplyText(text,async()=>{},{delayMs:60,random:()=>.5,wait:async ms=>waits.push(ms)});return waits;};
  const [plain]=await timing('aa'),[toned]=await timing('aệ'),[emoji]=await timing('a😎');
  assert.ok(toned>plain*2.2);assert.ok(emoji>=600);

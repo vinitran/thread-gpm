@@ -106,7 +106,8 @@ test('default browser timers retain their global receiver (Illegal invocation re
 });
 test('AI settings keep key private and unchanged posts reuse stored response',async()=>{
   const original=globalThis.fetch;let requests=0;
-  globalThis.fetch=async(url,options)=>{requests++;assert.equal(JSON.parse(options.body).messages[0].content,'Exact prompt fixture');return {ok:true,json:async()=>({choices:[{message:{content:'response fixture'}}]})};};
+  globalThis.fetch=async(url,options)=>{requests++;// The saved prompt goes first, unchanged; the run may append its own rule (e.g. no @hoanxu.app tag this turn).
+    assert.ok(JSON.parse(options.body).messages[0].content.startsWith('Exact prompt fixture'));return {ok:true,json:async()=>({choices:[{message:{content:'response fixture'}}]})};};
   try{
     assert.equal((await send({type:'save-ai-settings',apiKey:'test-secret',model:'cx/gpt-5.6-luna',prompt:'Exact prompt fixture'})).ok,true);
     const settings=await send({type:'get-ai-settings'});
