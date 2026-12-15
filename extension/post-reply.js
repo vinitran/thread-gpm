@@ -147,9 +147,22 @@ export async function checkReply(url,onProgress=()=>{},options={}){
   await verifyReceipt(receipt,onProgress,options);return returnToFeed(receipt,onProgress,options);
 }
 /**
- * Inserts one character at a time with a person's rhythm: `delayMs` is the typical gap. Runs of 4–18 characters
- * share a pace (0.75–1.15×), the speed drifts from one character to the next instead of being drawn fresh, and
- * there are longer stops after punctuation, at line breaks and now and then at a space (thinking).
+ * Keys a person presses on a Vietnamese Telex keyboard for one character: the letter, plus one for a shape
+ * (â ă ê ô ơ ư đ) and one for a tone, plus Shift for capitals and shifted symbols. An emoji is picked instead.
+ */
+export function keystrokes(c){
+  if(/\p{Extended_Pictographic}/u.test(c))return 0;
+  const d=c.normalize('NFD');let n=1;
+  if(/[\u0300\u0301\u0303\u0309\u0323]/u.test(d))n++;
+  if(/[\u0302\u0306\u031B]/u.test(d)||/[đĐ]/u.test(c))n++;
+  if(c!==c.toLowerCase()||/[!@#$%^&*()_+{}|:"<>?~]/.test(c))n+=.5;
+  return n;
+}
+/**
+ * Inserts one character at a time with a person's rhythm: `delayMs` is the typical gap for a one-key letter.
+ * A character that takes more Telex keys takes longer, an emoji waits as if picked from the emoji panel.
+ * Runs of 4–18 characters share a pace (0.75–1.15×), the speed drifts from one character to the next instead
+ * of being drawn fresh, and there are longer stops after punctuation, at line breaks and now and then at a space.
  */
 export async function typeReplyText(text,insert,{delayMs=60,shouldContinue=()=>true,onProgress=()=>{},random=Math.random,wait=pause}={}){
   if(!Number.isFinite(delayMs)||delayMs<0||delayMs>500)throw Error('Tốc độ nhập không hợp lệ.');
@@ -159,20 +172,24 @@ export async function typeReplyText(text,insert,{delayMs=60,shouldContinue=()=>t
   let burst=0,pace=1,rhythm=0;
   for(let i=0;i<parts.length;i++){
     if(!shouldContinue())throw Error('Đã dừng trong lúc điền chữ.');
-    await insert(parts[i]);
-    if(i===0||(i+1)%30===0||i===parts.length-1)onProgress(`Đang điền lần lượt: ${i+1}/${parts.length} ký tự`);
-    if(delayMs&&i<parts.length-1){
+    if(delayMs&&i>0){
       if(!burst){burst=4+Math.floor(random()*15);pace=.75+random()*.4;}
       burst--;
       rhythm=.8*rhythm+.12*gauss();
-      let ms=delayMs*pace*Math.exp(rhythm+.2*gauss());
-      const c=parts[i];
-      if(/[.!?…]/u.test(c))ms+=250+random()*650;
-      else if(/[,:;]/.test(c))ms+=100+random()*350;
-      else if(c==='\n')ms+=400+random()*1100;
-      else if(c===' '){ms+=15+random()*105;if(random()<.08)ms+=300+random()*900;}
-      await wait(Math.round(Math.min(2000,Math.max(8,ms))));
+      const c=parts[i],previous=parts[i-1],keys=keystrokes(c);
+      // Later keys of one character follow quickly (same hand position), so each extra key costs 0.8 of a letter.
+      let ms=delayMs*pace*Math.exp(rhythm+.2*gauss())*(1+.8*Math.max(0,keys-1));
+      if(!keys)ms+=600+random()*1000;
+      if(/[.!?…]/u.test(previous))ms+=250+random()*650;
+      else if(/[,:;]/.test(previous))ms+=100+random()*350;
+      else if(previous==='\n')ms+=400+random()*1100;
+      else if(previous===' '){ms+=15+random()*105;if(random()<.08)ms+=300+random()*900;}
+      if(!shouldContinue())throw Error('Đã dừng trong lúc điền chữ.');
+      await wait(Math.round(Math.min(2500,Math.max(8,ms))));
+      if(!shouldContinue())throw Error('Đã dừng trong lúc điền chữ.');
     }
+    await insert(parts[i]);
+    if(i===0||(i+1)%30===0||i===parts.length-1)onProgress(`Đang điền lần lượt: ${i+1}/${parts.length} ký tự`);
   }
 }
 export async function postReply(url,text,image,onProgress=()=>{},options={}){

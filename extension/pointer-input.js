@@ -50,23 +50,37 @@ export function installNativePointer(api,{shouldContinue=()=>true,random=Math.ra
  // Minimum-jerk easing: starts and ends at rest, fastest in the middle.
  const smooth=u=>u**3*(10+u*(-15+6*u));
  /**
-  * Moves along a slightly curved path. Time follows Fitts' law: 100 + 95·log2(1 + distance / size) ms, ±10%,
-  * so a far or small target takes longer. The path bows up to 8% of the distance away from the straight line.
+  * One stroke along a slightly curved path. Time follows Fitts' law: 100 + 95·log2(1 + distance / size) ms, ±10%,
+  * so a far or small target takes longer. The path bows up to 8% of the distance away from the straight line,
+  * the hand trembles by under a pixel, and events come at uneven gaps, as a real mouse reports them.
+  */
+ async function stroke(id,from,to,size,fit){
+  const dx=to.x-from.x,dy=to.y-from.y,distance=Math.hypot(dx,dy);if(distance<1)return;
+  const duration=(100+95*Math.log2(1+distance/Math.max(8,size)))*(.9+random()*.2),bend=(random()*2-1)*.08;
+  const steps=Math.max(4,Math.min(40,Math.round(duration/16))),tremor=Math.min(1,distance/200)*.5;
+  const gaps=Array.from({length:steps},()=>.75+random()*.5),total=gaps.reduce((a,b)=>a+b,0);
+  for(let i=1;i<=steps;i++){
+   const t=smooth(i/steps),off=4*bend*t*(1-t);
+   const p=i===steps?to:fit({x:from.x+dx*t-dy*off+tremor*gauss(),y:from.y+dy*t+dx*off+tremor*gauss()});
+   await send(id,{type:'mouseMoved',x:p.x,y:p.y});await pause(duration*gaps[i-1]/total);
+  }
+ }
+ /**
+  * Moves to `point`. A long reach is usually a fast primary stroke aimed at the general area, landing a little
+  * short (sometimes past) and to the side, then a short corrective stroke onto the target.
   */
  async function move(id,point,{size=30,viewport}={}){
+  const fit=p=>({x:Math.max(1,viewport?Math.min(viewport.width-1,p.x):p.x),y:Math.max(1,viewport?Math.min(viewport.height-1,p.y):p.y)});
   let start=positions.get(id);
   if(!start){const angle=random()*Math.PI*2,radius=150+random()*250;start={x:point.x+Math.cos(angle)*radius,y:point.y+Math.sin(angle)*radius};}
-  const fit=p=>({x:Math.max(1,viewport?Math.min(viewport.width-1,p.x):p.x),y:Math.max(1,viewport?Math.min(viewport.height-1,p.y):p.y)});
   start=fit(start);
   const dx=point.x-start.x,dy=point.y-start.y,distance=Math.hypot(dx,dy);
-  if(distance>=1){
-   const duration=(100+95*Math.log2(1+distance/Math.max(8,size)))*(.9+random()*.2),bend=(random()*2-1)*.08;
-   const steps=Math.max(6,Math.min(40,Math.round(duration/16)));
-   for(let i=1;i<=steps;i++){
-    const t=smooth(i/steps),off=4*bend*t*(1-t),p=i===steps?point:fit({x:start.x+dx*t-dy*off,y:start.y+dy*t+dx*off});
-    await send(id,{type:'mouseMoved',x:p.x,y:p.y});await pause(duration/steps);
-   }
-  }
+  if(distance>Math.max(120,size*3)&&random()<.7){
+   const along=distance*(random()<.75?-(.02+random()*.06):.01+random()*.04),side=(random()*2-1)*Math.min(size*.5,distance*.02);
+   const landing=fit({x:point.x+dx/distance*along-dy/distance*side,y:point.y+dy/distance*along+dx/distance*side});
+   await stroke(id,start,landing,Math.max(size,distance*.1),fit);await pause(30+random()*60);
+   await stroke(id,landing,point,size,fit);
+  }else await stroke(id,start,point,size,fit);
   positions.set(id,point);
  }
  async function wheel(id,point,deltaY,exactToken){
@@ -81,9 +95,10 @@ export function installNativePointer(api,{shouldContinue=()=>true,random=Math.ra
    }
    const delta=Math.sign(remaining)*Math.min(Math.abs(remaining),90+random()*70,available);
    // One flick is several small wheel events that speed up and slow down, as from a trackpad.
-   const parts=4+Math.floor(random()*5);let sent=0;
-   for(let i=1;i<=parts;i++){const part=(i===parts?delta:delta*smooth(i/parts))-sent;if(Math.abs(part)>=.01){await send(id,{type:'mouseWheel',...point,deltaX:0,deltaY:part});sent+=part;}if(i<parts)await pause(16);}
-   remaining-=delta;await pause(140+random()*140);
+   // Whole-pixel deltas, like the wheel events a browser receives.
+   const whole=Math.round(delta),parts=4+Math.floor(random()*5);let sent=0;
+   for(let i=1;i<=parts;i++){const part=Math.round(whole*smooth(i/parts))-sent;if(part){await send(id,{type:'mouseWheel',...point,deltaX:0,deltaY:part});sent+=part;}if(i<parts)await pause(12+random()*10);}
+   remaining-=whole||delta;await pause(140+random()*140);
   }
  }
  async function reveal(id,token,aim){
@@ -101,7 +116,7 @@ export function installNativePointer(api,{shouldContinue=()=>true,random=Math.ra
   if(point.token){target=await read(id,point.token,false,undefined,aim);if(!target.inView||target.covered||target.disabled)throw Error('Mục tiêu chuột đã thay đổi, bị che hoặc chưa khả dụng.');const previous=positions.get(id);if(previous&&Math.hypot(previous.x-at(target).x,previous.y-at(target).y)>4){await move(id,at(target),near(target));await pause(150);const fresh=await read(id,point.token,false,undefined,aim);if(!fresh.inView||fresh.covered||fresh.disabled||Math.hypot(fresh.center.x-target.center.x,fresh.center.y-target.center.y)>4)throw Error('Mục tiêu chuột chưa ổn định.');target=fresh;}await send(id,{type:'mouseMoved',...at(target)});positions.set(id,at(target));}
   const location=target?at(target):point;await send(id,{type:'mousePressed',...location,button:'left',clickCount:1});
   // Complete mouse-up even when Stop arrives after mouse-down; never leave a button held.
-  await wait(80+random()*80);await api.debugger.sendCommand({tabId:id},'Input.dispatchMouseEvent',{type:'mouseReleased',...location,button:'left',clickCount:1});await pause(200+random()*200);
+  await wait(Math.round(Math.max(55,Math.min(200,95*Math.exp(.25*gauss())))));await api.debugger.sendCommand({tabId:id},'Input.dispatchMouseEvent',{type:'mouseReleased',...location,button:'left',clickCount:1});await pause(200+random()*200);
  }
  async function perform(id,input){
   for(const step of Array.isArray(input)?input:[input]){

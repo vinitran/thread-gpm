@@ -367,7 +367,7 @@ test('replacement never closes unrelated source or closes old tab if new creatio
 test('variable typing preserves Unicode and pauses at punctuation without delaying zero mode',async()=>{
  const inserted=[],waits=[];
  await typeReplyText('á.😎',async c=>inserted.push(c),{delayMs:60,random:()=>0,wait:async ms=>waits.push(ms)});
- assert.equal(inserted.join(''),'á.😎');assert.deepEqual(waits,[15,261]);
+ assert.equal(inserted.join(''),'á.😎');assert.deepEqual(waits,[15,861]);
  await typeReplyText('abc',async()=>{},{delayMs:0,wait:async()=>{throw Error('Unexpected wait');}});
  let active=true,count=0;
  await assert.rejects(()=>typeReplyText('abc',async()=>{count++;},{delayMs:60,shouldContinue:()=>active,wait:async()=>{active=false;}}),/Đã dừng/);assert.equal(count,1);
@@ -449,4 +449,12 @@ test('verification browser errors are recorded without turning a clicked Post in
  const old=globalThis.chrome,receipt={state:'sent_unverified',post_url:'https://www.threads.com/@demo/post/error',tab_id:4,text:'response',clicked_at:'2020-01-01T00:00:00Z'},store={replyReceipts:{}};let submits=0;
  globalThis.chrome={storage:{local:{async get(){return structuredClone(store);},async set(p){Object.assign(store,structuredClone(p));}}},tabs:{async get(){throw Error('Tab closed during verification');}},scripting:{async executeScript({args:[action]}){if(action==='submit')submits++;throw Error('DOM unavailable');}}};
  try{await verifyAfterPost(receipt);assert.equal(submits,0);assert.equal(receipt.state,'sent_unverified');assert.match(receipt.verification_error,/Tab closed/);assert.ok(store.replyReceipts[receipt.post_url].checked_at);}finally{globalThis.chrome=old;}
+});
+
+test('typing time follows Telex keys: tone and shape letters take longer, emoji waits for the picker',async()=>{
+ const {keystrokes}=await import('./extension/post-reply.js');
+ assert.deepEqual(['a','á','ê','ệ','đ','A','?','😎',' '].map(keystrokes),[1,2,2,3,2,1.5,1.5,0,1]);
+ const timing=async text=>{const waits=[];await typeReplyText(text,async()=>{},{delayMs:60,random:()=>.5,wait:async ms=>waits.push(ms)});return waits;};
+ const [plain]=await timing('aa'),[toned]=await timing('aệ'),[emoji]=await timing('a😎');
+ assert.ok(toned>plain*2.2);assert.ok(emoji>=600);
 });

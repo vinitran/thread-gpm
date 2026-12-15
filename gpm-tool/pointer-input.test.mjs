@@ -46,7 +46,7 @@ test('moves take longer for far or small targets and follow a curve, ending exac
  const near=await moveTime({x:100,y:100},{x:150,y:100},40),far=await moveTime({x:100,y:100},{x:1500,y:100},40),small=await moveTime({x:100,y:100},{x:1500,y:100},8);
  assert.ok(far.time>near.time*1.8);assert.ok(small.time>far.time);
  assert.deepEqual({x:far.moves.at(-1).x,y:far.moves.at(-1).y},{x:1500,y:100});
- assert.ok(far.moves.length>=6&&far.moves.length<=40);
+ assert.ok(far.moves.length>=8&&far.moves.length<=80);
 });
 test('click presses the aimed spot inside the target, or the centre when that spot is not the target',async()=>{
  for(const point of [{x:140,y:175},undefined]){
@@ -59,4 +59,21 @@ test('click presses the aimed spot inside the target, or the centre when that sp
   assert.ok(aims.every(a=>a&&Math.abs(a.x)<=.3&&Math.abs(a.y)<=.3));
   assert.equal(new Set(aims.map(a=>JSON.stringify(a))).size,1);
  }
+});
+
+test('a long reach lands near the target first, then corrects onto it; wheel deltas are whole pixels',async()=>{
+ const events=[];
+ const api={debugger:{async attach(){},async detach(){},async sendCommand(t,m,p){events.push(p);}},scripting:{async executeScript(){return [{frameId:0,result:{center:{x:900,y:500},point:{x:900,y:500},size:40,viewport:{width:1200,height:800},inView:true}}];}}};
+ installNativePointer(api,{random:()=>.1,wait:async()=>{}});
+ await api.pointer.click({tabId:1},{x:100,y:100});events.length=0;
+ await api.pointer.click({tabId:1},{token:'t'});
+ const moves=events.filter(e=>e.type==='mouseMoved').map(e=>Math.hypot(e.x-900,e.y-500));
+ // Distance to the target falls, stalls near it (landing short), then reaches zero.
+ assert.equal(moves.at(-1),0);assert.ok(moves.some(d=>d>5&&d<80));
+ assert.ok(moves.every(d=>d<1000));
+ const wheelEvents=[];const wapi={debugger:{async attach(){},async detach(){},async sendCommand(t,m,p){wheelEvents.push(p);}},scripting:{async executeScript({func}){return [{frameId:0,result:func.name==='pointerTarget'?{scrollPoint:{x:100,y:200},scrollTop:0}:{__input:{kind:'wheel',token:'w',deltaY:333.7},result:{}}}];}}};
+ installNativePointer(wapi,{random:Math.random,wait:async()=>{}});function autoPage(){};
+ await wapi.scripting.executeScript({target:{tabId:1},func:autoPage,args:['scroll']});
+ const deltas=wheelEvents.filter(e=>e.type==='mouseWheel').map(e=>e.deltaY);
+ assert.ok(deltas.every(Number.isInteger));assert.ok(Math.abs(deltas.reduce((a,b)=>a+b,0)-333.7)<=1);
 });
