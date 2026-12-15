@@ -4,7 +4,7 @@ function fixture(){let active=true;const events=[],waits=[],target={center:{x:13
 }
 test('click moves through intermediate coordinates before press/release and returns result only after clicking',async()=>{
  const f=fixture();function replyAction(){};const result=await f.api.scripting.executeScript({target:{tabId:1},func:replyAction,args:['prepare',{}]});assert.equal(result[0].result.clicked,true);
- assert.ok(f.events.slice(0,10).every(e=>e.type==='mouseMoved'));assert.deepEqual(f.events.filter(e=>e.type!=='mouseMoved').map(e=>e.type),['mousePressed','mouseReleased']);assert.ok(f.waits.reduce((a,b)=>a+b,0)>=950);
+ assert.ok(f.events.slice(0,10).every(e=>e.type==='mouseMoved'));assert.deepEqual(f.events.filter(e=>e.type!=='mouseMoved').map(e=>e.type),['mousePressed','mouseReleased']);assert.ok(f.waits.reduce((a,b)=>a+b,0)>=750);
 });
 test('blocked, disabled or stopped targets never receive mouse-down',async()=>{
  for(const mode of ['covered','disabled','stopped']){const f=fixture();if(mode==='stopped')f.stop();else f.target[mode]=true;await assert.rejects(()=>f.api.pointer.click({tabId:1},{token:'fixture'}));assert.equal(f.events.some(e=>e.type==='mousePressed'),false);}
@@ -22,7 +22,7 @@ test('Stop in the middle of moving the pointer cancels before mouse-down',async(
 test('scroll emits paced mouse-wheel events and mouse movement instead of changing DOM scroll positions',async()=>{
  const events=[];const api={debugger:{async attach(){},async detach(){},async sendCommand(t,m,e){events.push(e);}},scripting:{async executeScript({func}){return [{frameId:0,result:func.name==='pointerTarget'?{scrollPoint:{x:100,y:200},scrollTop:0}:{__input:{kind:'wheel',token:'fixture',deltaY:360},result:{scrolled:true}}}];}}};
  installNativePointer(api,{random:()=>0,wait:async()=>{}});function autoPage(){};assert.equal((await api.scripting.executeScript({target:{tabId:1},func:autoPage,args:['scroll']}))[0].result.scrolled,true);
- assert.ok(events.slice(0,10).every(e=>e.type==='mouseMoved'));const wheel=events.filter(e=>e.type==='mouseWheel');assert.equal(wheel.length,4);assert.equal(wheel.reduce((sum,e)=>sum+e.deltaY,0),360);assert.ok(wheel.every(e=>e.deltaX===0));
+ assert.ok(events.slice(0,10).every(e=>e.type==='mouseMoved'));const wheel=events.filter(e=>e.type==='mouseWheel');assert.equal(wheel.length,16);assert.ok(Math.abs(wheel.reduce((sum,e)=>sum+e.deltaY,0)-360)<1e-9);assert.ok(wheel.every(e=>e.deltaY>0));assert.ok(wheel.every(e=>e.deltaX===0));
 });
 
 test('feed wheel rechecks the target after moving and stops if another pane covers it',async()=>{
@@ -31,4 +31,32 @@ test('feed wheel rechecks the target after moving and stops if another pane cove
  installNativePointer(api,{random:()=>0,wait:async()=>{}});function autoPage(){};
  await api.scripting.executeScript({target:{tabId:1},func:autoPage,args:['scroll']});
  assert.ok(events.some(e=>e.type==='mouseMoved'));assert.equal(events.some(e=>e.type==='mouseWheel'),false);
+});
+
+test('moves take longer for far or small targets and follow a curve, ending exactly on the point',async()=>{
+ async function moveTime(from,to,size){
+  const events=[],waits=[];let reads=0;
+  const api={debugger:{async attach(){},async detach(){},async sendCommand(t,m,p){events.push(p);}},scripting:{async executeScript({func}){return [{frameId:0,result:{center:to,point:to,size,viewport:{width:2000,height:2000},inView:true}}];}}};
+  installNativePointer(api,{random:()=>.5,wait:async ms=>waits.push(ms)});
+  await api.pointer.click({tabId:1},from);events.length=0;waits.length=0;
+  await api.pointer.click({tabId:1},{token:'t'});
+  const moves=events.filter(e=>e.type==='mouseMoved');
+  return {moves,time:waits.slice(0,moves.length).reduce((a,b)=>a+b,0)};
+ }
+ const near=await moveTime({x:100,y:100},{x:150,y:100},40),far=await moveTime({x:100,y:100},{x:1500,y:100},40),small=await moveTime({x:100,y:100},{x:1500,y:100},8);
+ assert.ok(far.time>near.time*1.8);assert.ok(small.time>far.time);
+ assert.deepEqual({x:far.moves.at(-1).x,y:far.moves.at(-1).y},{x:1500,y:100});
+ assert.ok(far.moves.length>=6&&far.moves.length<=40);
+});
+test('click presses the aimed spot inside the target, or the centre when that spot is not the target',async()=>{
+ for(const point of [{x:140,y:175},undefined]){
+  const events=[],aims=[];
+  const api={debugger:{async attach(){},async detach(){},async sendCommand(t,m,p){events.push(p);}},scripting:{async executeScript({func,args}){aims.push(args[3]);return [{frameId:0,result:{center:{x:130,y:180},...(point?{point}:{}),size:40,viewport:{width:800,height:600},inView:true}}];}}};
+  installNativePointer(api,{wait:async()=>{}});
+  await api.pointer.click({tabId:1},{token:'t'});
+  const down=events.find(e=>e.type==='mousePressed');
+  assert.deepEqual({x:down.x,y:down.y},point||{x:130,y:180});
+  assert.ok(aims.every(a=>a&&Math.abs(a.x)<=.3&&Math.abs(a.y)<=.3));
+  assert.equal(new Set(aims.map(a=>JSON.stringify(a))).size,1);
+ }
 });

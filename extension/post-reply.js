@@ -146,17 +146,32 @@ export async function checkReply(url,onProgress=()=>{},options={}){
   }
   await verifyReceipt(receipt,onProgress,options);return returnToFeed(receipt,onProgress,options);
 }
+/**
+ * Inserts one character at a time with a person's rhythm: `delayMs` is the typical gap. Runs of 4–18 characters
+ * share a pace (0.75–1.15×), the speed drifts from one character to the next instead of being drawn fresh, and
+ * there are longer stops after punctuation, at line breaks and now and then at a space (thinking).
+ */
 export async function typeReplyText(text,insert,{delayMs=60,shouldContinue=()=>true,onProgress=()=>{},random=Math.random,wait=pause}={}){
   if(!Number.isFinite(delayMs)||delayMs<0||delayMs>500)throw Error('Tốc độ nhập không hợp lệ.');
   const parts=[...new Intl.Segmenter('vi',{granularity:'grapheme'}).segment(text)].map(p=>p.segment);
+  // Roughly normal from the injected uniform source (sum of four), so tests with a fixed `random` stay exact.
+  const gauss=()=>(random()+random()+random()+random()-2)*Math.sqrt(3);
+  let burst=0,pace=1,rhythm=0;
   for(let i=0;i<parts.length;i++){
     if(!shouldContinue())throw Error('Đã dừng trong lúc điền chữ.');
     await insert(parts[i]);
     if(i===0||(i+1)%30===0||i===parts.length-1)onProgress(`Đang điền lần lượt: ${i+1}/${parts.length} ký tự`);
     if(delayMs&&i<parts.length-1){
-      const base=delayMs*(.6+random()*.8);
-      const extra=/[.!?…,:;\n]/u.test(parts[i])?120+random()*280:(parts[i]===' '&&random()<.15?80+random()*170:0);
-      await wait(Math.round(Math.min(900,base+extra)));
+      if(!burst){burst=4+Math.floor(random()*15);pace=.75+random()*.4;}
+      burst--;
+      rhythm=.8*rhythm+.12*gauss();
+      let ms=delayMs*pace*Math.exp(rhythm+.2*gauss());
+      const c=parts[i];
+      if(/[.!?…]/u.test(c))ms+=250+random()*650;
+      else if(/[,:;]/.test(c))ms+=100+random()*350;
+      else if(c==='\n')ms+=400+random()*1100;
+      else if(c===' '){ms+=15+random()*105;if(random()<.08)ms+=300+random()*900;}
+      await wait(Math.round(Math.min(2000,Math.max(8,ms))));
     }
   }
 }

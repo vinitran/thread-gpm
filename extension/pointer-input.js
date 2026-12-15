@@ -1,5 +1,6 @@
 // Pure DOM inspection, shared by CDP and the managed Chrome extension.
-export function pointerTarget(token,exactScroller=false,preferredPoint){
+// `aim`: where to press inside the target, as a fraction of its size from the centre ({x:.1,y:-.05}).
+export function pointerTarget(token,exactScroller=false,preferredPoint,aim){
  const e=document.querySelector('[data-hoanxu-pointer="'+token+'"]');if(!e||!e.isConnected)throw Error('Mục tiêu chuột không còn trên trang.');
  const r=e.getBoundingClientRect(),style=getComputedStyle(e);
  if(!r.width||!r.height||style.visibility==='hidden'||style.display==='none')throw Error('Mục tiêu chuột đang ẩn.');
@@ -30,7 +31,10 @@ export function pointerTarget(token,exactScroller=false,preferredPoint){
  const box={left:Math.max(0,sr.left),top:Math.max(0,sr.top),right:Math.min(innerWidth,sr.right),bottom:Math.min(innerHeight,sr.bottom)};
  const inView=center.x>Math.max(0,box.left)&&center.x<Math.min(innerWidth,box.right)&&center.y>Math.max(0,box.top)&&center.y<Math.min(innerHeight,box.bottom);
  const hit=inView?document.elementFromPoint(center.x,center.y):null;
- return {center,viewport,inView,covered:!!hit&&hit!==e&&!e.contains(hit),disabled:e.disabled||e.getAttribute('aria-disabled')==='true',scrollTop:scroll?.scrollTop||0,scrollPoint:{x:(box.left+box.right)/2,y:(box.top+box.bottom)/2},scrollCenterY:(box.top+box.bottom)/2};
+ // A person presses near the centre, not on its exact pixel; fall back to the centre if that spot is not the target.
+ let point=center;
+ if(aim&&inView){const p={x:center.x+aim.x*r.width,y:center.y+aim.y*r.height},h=p.x>box.left&&p.x<box.right&&p.y>box.top&&p.y<box.bottom?document.elementFromPoint(p.x,p.y):null;if(h&&(h===e||e.contains(h)))point=p;}
+ return {center,point,size:Math.min(r.width,r.height),viewport,inView,covered:!!hit&&hit!==e&&!e.contains(hit),disabled:e.disabled||e.getAttribute('aria-disabled')==='true',scrollTop:scroll?.scrollTop||0,scrollPoint:{x:(box.left+box.right)/2,y:(box.top+box.bottom)/2},scrollCenterY:(box.top+box.bottom)/2};
 }
 export function installNativePointer(api,{shouldContinue=()=>true,random=Math.random,wait=ms=>new Promise(r=>setTimeout(r,ms))}={}){
  const execute=api.scripting.executeScript.bind(api.scripting),attach=api.debugger.attach.bind(api.debugger),detach=api.debugger.detach.bind(api.debugger),attached=new Set(),positions=new Map();
@@ -40,10 +44,29 @@ export function installNativePointer(api,{shouldContinue=()=>true,random=Math.ra
  const active=()=>{if(!shouldContinue())throw Error('Đã dừng · hủy thao tác chuột.');};
  const send=async(id,params)=>{active();await api.debugger.attach({tabId:id});active();await api.debugger.sendCommand({tabId:id},'Input.dispatchMouseEvent',params);};
  const pause=async ms=>{let left=ms;while(left>0){active();const part=Math.min(100,left);await wait(part);left-=part;}active();};
- const read=async(id,token,exactScroller=false,point)=>{active();const result=(await execute({target:{tabId:id},func:pointerTarget,args:exactScroller?[token,true,...(point?[point]:[])]:[token]}))[0]?.result;if(!result)throw Error('Không đọc được vị trí mục tiêu chuột.');return result;};
- async function move(id,point){
-  const start=positions.get(id)||{x:Math.max(1,point.x-90),y:Math.max(1,point.y-65)},duration=450+random()*350,steps=10;
-  for(let i=1;i<=steps;i++){const t=i/steps,ease=t*t*(3-2*t);await send(id,{type:'mouseMoved',x:start.x+(point.x-start.x)*ease,y:start.y+(point.y-start.y)*ease});await pause(duration/steps);}
+ const read=async(id,token,exactScroller=false,point,aim)=>{active();const result=(await execute({target:{tabId:id},func:pointerTarget,args:exactScroller?[token,true,...(point?[point]:[])]:aim?[token,false,null,aim]:[token]}))[0]?.result;if(!result)throw Error('Không đọc được vị trí mục tiêu chuột.');return result;};
+ // Roughly normal from the injected uniform source (sum of four), so tests with a fixed `random` stay exact.
+ const gauss=()=>(random()+random()+random()+random()-2)*Math.sqrt(3);
+ // Minimum-jerk easing: starts and ends at rest, fastest in the middle.
+ const smooth=u=>u**3*(10+u*(-15+6*u));
+ /**
+  * Moves along a slightly curved path. Time follows Fitts' law: 100 + 95·log2(1 + distance / size) ms, ±10%,
+  * so a far or small target takes longer. The path bows up to 8% of the distance away from the straight line.
+  */
+ async function move(id,point,{size=30,viewport}={}){
+  let start=positions.get(id);
+  if(!start){const angle=random()*Math.PI*2,radius=150+random()*250;start={x:point.x+Math.cos(angle)*radius,y:point.y+Math.sin(angle)*radius};}
+  const fit=p=>({x:Math.max(1,viewport?Math.min(viewport.width-1,p.x):p.x),y:Math.max(1,viewport?Math.min(viewport.height-1,p.y):p.y)});
+  start=fit(start);
+  const dx=point.x-start.x,dy=point.y-start.y,distance=Math.hypot(dx,dy);
+  if(distance>=1){
+   const duration=(100+95*Math.log2(1+distance/Math.max(8,size)))*(.9+random()*.2),bend=(random()*2-1)*.08;
+   const steps=Math.max(6,Math.min(40,Math.round(duration/16)));
+   for(let i=1;i<=steps;i++){
+    const t=smooth(i/steps),off=4*bend*t*(1-t),p=i===steps?point:fit({x:start.x+dx*t-dy*off,y:start.y+dy*t+dx*off});
+    await send(id,{type:'mouseMoved',x:p.x,y:p.y});await pause(duration/steps);
+   }
+  }
   positions.set(id,point);
  }
  async function wheel(id,point,deltaY,exactToken){
@@ -56,20 +79,27 @@ export function installNativePointer(api,{shouldContinue=()=>true,random=Math.ra
     available=remaining>0?t.scrollMax-t.scrollTop:t.scrollTop;
     if(available<=0.5)return;
    }
-   const delta=Math.sign(remaining)*Math.min(Math.abs(remaining),90+random()*70,available);await send(id,{type:'mouseWheel',...point,deltaX:0,deltaY:delta});remaining-=delta;await pause(140+random()*140);
+   const delta=Math.sign(remaining)*Math.min(Math.abs(remaining),90+random()*70,available);
+   // One flick is several small wheel events that speed up and slow down, as from a trackpad.
+   const parts=4+Math.floor(random()*5);let sent=0;
+   for(let i=1;i<=parts;i++){const part=(i===parts?delta:delta*smooth(i/parts))-sent;if(Math.abs(part)>=.01){await send(id,{type:'mouseWheel',...point,deltaX:0,deltaY:part});sent+=part;}if(i<parts)await pause(16);}
+   remaining-=delta;await pause(140+random()*140);
   }
  }
- async function reveal(id,token){
-  for(let i=0;i<12;i++){const target=await read(id,token);if(target.inView)return target;
+ async function reveal(id,token,aim){
+  for(let i=0;i<12;i++){const target=await read(id,token,false,undefined,aim);if(target.inView)return target;
    const delta=Math.max(-400,Math.min(400,target.center.y-target.scrollCenterY));if(Math.abs(delta)<1)throw Error('Mục tiêu nằm ngoài vùng chuột có thể thao tác.');
    await wheel(id,target.scrollPoint,delta);await pause(180);
   }
   throw Error('Chưa cuộn được đến mục tiêu chuột.');
  }
  async function click(id,point){
-  let target=point.token?await reveal(id,point.token):null;await move(id,target?.center||point);await pause(220+random()*220);
-  if(point.token){target=await read(id,point.token);if(!target.inView||target.covered||target.disabled)throw Error('Mục tiêu chuột đã thay đổi, bị che hoặc chưa khả dụng.');const previous=positions.get(id);if(previous&&Math.hypot(previous.x-target.center.x,previous.y-target.center.y)>4){await move(id,target.center);await pause(150);const fresh=await read(id,point.token);if(!fresh.inView||fresh.covered||fresh.disabled||Math.hypot(fresh.center.x-target.center.x,fresh.center.y-target.center.y)>4)throw Error('Mục tiêu chuột chưa ổn định.');target=fresh;}await send(id,{type:'mouseMoved',...target.center});}
-  const location=target?.center||point;await send(id,{type:'mousePressed',...location,button:'left',clickCount:1});
+  // One spot per click, kept while the target is re-read: up to 30% of its size from the centre.
+  const aim=point.token?{x:Math.max(-.3,Math.min(.3,.12*gauss())),y:Math.max(-.3,Math.min(.3,.12*gauss()))}:null;
+  const at=t=>t.point||t.center,near=t=>({size:t.size,viewport:t.viewport});
+  let target=point.token?await reveal(id,point.token,aim):null;await move(id,target?at(target):point,target?near(target):{});await pause(220+random()*220);
+  if(point.token){target=await read(id,point.token,false,undefined,aim);if(!target.inView||target.covered||target.disabled)throw Error('Mục tiêu chuột đã thay đổi, bị che hoặc chưa khả dụng.');const previous=positions.get(id);if(previous&&Math.hypot(previous.x-at(target).x,previous.y-at(target).y)>4){await move(id,at(target),near(target));await pause(150);const fresh=await read(id,point.token,false,undefined,aim);if(!fresh.inView||fresh.covered||fresh.disabled||Math.hypot(fresh.center.x-target.center.x,fresh.center.y-target.center.y)>4)throw Error('Mục tiêu chuột chưa ổn định.');target=fresh;}await send(id,{type:'mouseMoved',...at(target)});positions.set(id,at(target));}
+  const location=target?at(target):point;await send(id,{type:'mousePressed',...location,button:'left',clickCount:1});
   // Complete mouse-up even when Stop arrives after mouse-down; never leave a button held.
   await wait(80+random()*80);await api.debugger.sendCommand({tabId:id},'Input.dispatchMouseEvent',{type:'mouseReleased',...location,button:'left',clickCount:1});await pause(200+random()*200);
  }

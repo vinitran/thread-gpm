@@ -367,7 +367,7 @@ test('replacement never closes unrelated source or closes old tab if new creatio
 test('variable typing preserves Unicode and pauses at punctuation without delaying zero mode',async()=>{
  const inserted=[],waits=[];
  await typeReplyText('á.😎',async c=>inserted.push(c),{delayMs:60,random:()=>0,wait:async ms=>waits.push(ms)});
- assert.equal(inserted.join(''),'á.😎');assert.deepEqual(waits,[36,156]);
+ assert.equal(inserted.join(''),'á.😎');assert.deepEqual(waits,[15,261]);
  await typeReplyText('abc',async()=>{},{delayMs:0,wait:async()=>{throw Error('Unexpected wait');}});
  let active=true,count=0;
  await assert.rejects(()=>typeReplyText('abc',async()=>{count++;},{delayMs:60,shouldContinue:()=>active,wait:async()=>{active=false;}}),/Đã dừng/);assert.equal(count,1);
