@@ -6,6 +6,7 @@ import {autoPage} from './auto-dom.js';
 import {DEFAULT_API_KEY} from './ai-defaults.js';
 import {extractPosts} from './extract.js';
 import {DEFAULT_MODEL,MODEL_REVISION,models,generate,signature,selectPosts,replySettings,finalizeReply} from './ai.js';
+import {PROMPT_REVISION} from './prompt-migration.js';
 import {readFolder,selectReplyAssets,makeReplyAttachments} from './reply-assets.js';
 import {postReply,checkReply,returnToFeed,verifyAfterPost} from './post-reply.js';
 let busy=false;
@@ -13,7 +14,6 @@ let aiBusy=false;
 let posting=false;let manualPointer=false;
 const isThreads=url=>{try{return new URL(url).origin==='https://www.threads.com';}catch{return false;}};
 async function listTabs(){return (await chrome.tabs.query({url:'https://www.threads.com/*'})).map(t=>({id:t.id,title:t.title||'Threads',url:t.url,active:t.active}));}
-const PROMPT_REVISION='2026-10-06-user-rewrite-v3-voucher';
 async function resolveAISettings(saved={},withPrompt=false){
   const settings={...saved,apiKey:saved.apiKey||DEFAULT_API_KEY,model:saved.modelRevision===MODEL_REVISION&&saved.model?saved.model:DEFAULT_MODEL,modelRevision:MODEL_REVISION};
   if(withPrompt&&(!settings.prompt?.trim()||saved.promptRevision!==PROMPT_REVISION)){
@@ -70,7 +70,11 @@ async function handle(m,internal=false){
     try{
       const {aiSettings={},aiResults={}}=await chrome.storage.local.get(['aiSettings','aiResults']);
       const kind=m.replyKind||'promotion',tag=kind==='promotion'&&m.tagHoanxu===true;
-      const settings=replySettings(await resolveAISettings(aiSettings,true),kind,tag);
+      // Mỗi máy một giọng viết cố định; 5 bình luận cùng loại gần nhất giúp AI tránh lặp câu chữ.
+      let {personaSeed}=await chrome.storage.local.get('personaSeed');
+      if(typeof personaSeed!=='string'||!personaSeed){personaSeed=crypto.randomUUID();await chrome.storage.local.set({personaSeed});}
+      const recent=Object.values(aiResults).filter(r=>r?.reply_kind===kind&&typeof r.text==='string').slice(-5).map(r=>r.text);
+      const settings=replySettings({...await resolveAISettings(aiSettings,true),personaSeed},kind,tag,{recent});
       if(m.withImages===false)settings.prompt+='\nLượt này chỉ có chữ, không có ảnh đính kèm. Tối đa 450 ký tự.';
       const cache_id=await signature(post,settings),cached=aiResults[post.url];
       if(!m.force&&cached?.cache_id===cache_id)return {result:{...cached,cached:true}};
@@ -79,7 +83,7 @@ async function handle(m,internal=false){
       try{result=await generate(post,settings);}finally{clearInterval(keepAlive);}
       const {collage,...saved}=result;
       saved.text=finalizeReply(saved.text,kind,tag);
-      const entry={...saved,cache_id};delete aiResults[post.url];aiResults[post.url]=entry;
+      const entry={...saved,reply_kind:kind,cache_id};delete aiResults[post.url];aiResults[post.url]=entry;
       const trimmed=Object.fromEntries(Object.entries(aiResults).slice(-1000));await chrome.storage.local.set({aiResults:trimmed});
       return {result:{...entry,collage}};
     }finally{aiBusy=false;}

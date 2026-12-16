@@ -33,7 +33,9 @@ export function createRunner(store,browser,sessionLifecycle={}){
   const s=await settings(),cacheId=await signature(post,{...s,prompt:s.prompt+'|kind:'+replyKind+'|images:'+withImages+'|tag:'+tagHoanxu+'|tagEnabled:'+(s.runConfig?.tagHoanxu===true)});
   const {aiResults={}}=await store.get('aiResults');if(aiResults[post.url]?.cache_id===cacheId)return aiResults[post.url];
   await runner.progress('AI tạo bình luận · model '+s.model);
-  const response={...await generate(post,s,withImages,tagHoanxu,replyKind),cache_id:cacheId};delete aiResults[post.url];aiResults[post.url]=response;
+  // 5 bình luận cùng loại gần nhất của profile này, để AI tránh lặp câu chữ.
+  const recent=Object.values(aiResults).filter(r=>r?.reply_kind===replyKind&&typeof r.text==='string').slice(-5).map(r=>r.text);
+  const response={...await generate(post,s,withImages,tagHoanxu,replyKind,recent),cache_id:cacheId};delete aiResults[post.url];aiResults[post.url]=response;
   await store.set({aiResults:Object.fromEntries(Object.entries(aiResults).slice(-200))});return response;
  },
  post:async(url,stepDelayMs,shouldContinue,typingDelayMs,withImages)=>{

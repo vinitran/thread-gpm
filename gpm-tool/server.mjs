@@ -10,6 +10,7 @@ import {GpmApi,checkGpmConnection,parseProxy} from './gpm-api.mjs';
 import {AUTO_DEFAULTS,autoConfig} from '../extension/auto-runner.js';
 import {autoPage} from '../extension/auto-dom.js';
 import {models,DEFAULT_MODEL,MODEL_REVISION} from '../extension/ai.js';
+import {PROMPT_REVISION,migrateDefaultPrompts} from '../extension/prompt-migration.js';
 import {assetSummary,listAssets} from './assets.mjs';
 import {validateSettings,publicSettings,redact,assertLiveSettings,applyRunnerSettings} from './settings.mjs';
 import {dashboard} from './dashboard.mjs';
@@ -41,6 +42,11 @@ if(environmentKey){
 if(!isWorker&&store.value.modelRevision!==MODEL_REVISION){
  const shared=store.value.sharedSettings;
  await store.set({settings:{...store.value.settings,model:DEFAULT_MODEL},...(shared?{sharedSettings:{...shared,model:DEFAULT_MODEL}}:{}),modelRevision:MODEL_REVISION});
+}
+// Prompt mặc định mới 1 lần: chỉ thay chỗ còn y nguyên prompt mặc định cũ (cài đặt chung và các bộ prompt).
+if(!isWorker&&store.value.promptRevision!==PROMPT_REVISION){
+ const {patch}=await migrateDefaultPrompts(store.value,await fs.readFile(path.join(root,'../extension/default-prompt.txt'),'utf8'));
+ await store.set(patch);
 }
 // Key AI đi kèm app: chỉ bộ chạy chính kiểm tra; worker nhận key qua cài đặt dùng chung.
 // Khoá API xoay IP đi kèm cũng mã hoá bằng cùng mật khẩu; một lần nhập mở khoá cả hai.

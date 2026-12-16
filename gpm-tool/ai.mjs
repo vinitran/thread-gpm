@@ -19,14 +19,14 @@ export async function collage(post){
  const jpg=await sharp({create:{width:layout.width,height:layout.height,channels:3,background:'#ffffff'}}).composite(layers).jpeg({quality:85}).toBuffer();
  return {data_url:'data:image/jpeg;base64,'+jpg.toString('base64'),image_count:sources.length};
 }
-export async function generate(post,settings,withImages,tagHoanxu=false,replyKind='promotion'){
+export async function generate(post,settings,withImages,tagHoanxu=false,replyKind='promotion',recent=[]){
  const tag=replyKind==='promotion'&&tagHoanxu&&settings.runConfig?.tagHoanxu===true;
- const configured=replySettings(settings,replyKind,tag);
+ const configured=replySettings(settings,replyKind,tag,{recent});
  if(!withImages)configured.prompt+='\nLượt này chỉ có chữ. Không nói có ảnh đính kèm. Tối đa 450 ký tự.';
  const merged=await collage(post),body=requestBody(post,configured,merged);
  const r=await fetch(API_BASE+'/chat/completions',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+configured.apiKey,'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(AI_TIMEOUT_MS)});
  if(!r.ok)throw Error('Hoàn Xu AI HTTP '+r.status);
  const data=await r.json();let text=data.choices?.[0]?.message?.content;if(typeof text!=='string'||!text.trim())throw Error('AI chưa trả response chữ');
  text=finalizeReply(text,replyKind,tag);
- return {text,model:configured.model,created_at:new Date().toISOString()};
+ return {text,model:configured.model,reply_kind:replyKind,created_at:new Date().toISOString()};
 }

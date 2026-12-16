@@ -38,3 +38,21 @@ test('runner cache separates promotional and ordinary replies for the same artic
  globalThis.fetch=async(url,options)=>{calls++;const prompt=JSON.parse(options.body).messages[0].content;return {ok:true,json:async()=>({choices:[{message:{content:prompt.startsWith('PROMO')?'Nội dung giới thiệu':'Món canh nhìn hấp dẫn!'}}]})};};
  try{assert.equal((await runner.d.generate(post,true,false,'promotion')).text,'Nội dung giới thiệu');assert.equal((await runner.d.generate(post,false,false,'regular')).text,'Món canh nhìn hấp dẫn!');await runner.d.generate(post,false,false,'regular');assert.equal(calls,2);}finally{runner.dispose();globalThis.fetch=original;}
 });
+
+
+test('runner sends the last comments of the same kind so the next one avoids repeating them',async()=>{
+ const {createRunner}=await import('./runner.mjs'),original=globalThis.fetch,systems=[];let n=0;
+ const value={settings:{model:'fixture',apiKey:'fixture',prompt:'PROMO',profileId:'p1',runConfig:{}},aiResults:{}};
+ const store={value,async get(key){return {[key]:value[key]};},async set(patch){Object.assign(value,patch);}};
+ const runner=createRunner(store,{});
+ globalThis.fetch=async(url,options)=>{const body=JSON.parse(options.body);systems.push(body.messages[0].content);n++;return {ok:true,json:async()=>({choices:[{message:{content:body.messages[0].content.startsWith('PROMO')?'giới thiệu số '+n:'trả lời số '+n}}]})};};
+ const post=i=>({url:'https://www.threads.com/@test/post/p'+i,text:'Bài '+i,images:[]});
+ try{
+  await runner.d.generate(post(1),true,false,'promotion');
+  await runner.d.generate(post(2),false,false,'regular');
+  await runner.d.generate(post(3),true,false,'promotion');
+  assert.doesNotMatch(systems[0],/BÌNH LUẬN GẦN ĐÂY/);
+  assert.match(systems[2],/giới thiệu số 1/);assert.doesNotMatch(systems[2],/trả lời số 2/);
+  assert.equal(value.aiResults[post(3).url].reply_kind,'promotion');
+ }finally{runner.dispose();globalThis.fetch=original;}
+});
