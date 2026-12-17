@@ -142,6 +142,8 @@ final class DesktopController: NSViewController, NSTableViewDataSource, NSTableV
         addWide(label("Mỗi profile: ngẫu nhiên 5–7 lượt giới thiệu trong 3 giờ; sau mỗi lượt là 1–2 trả lời thông thường, sau đó đóng GPM nghỉ 3 giờ."),to:form)
         addWide(row([label("Nhịp thao tác trong mỗi lượt"),field("Gõ mỗi ký tự · ms","typingDelayMs"),field("Chờ giữa thao tác · giây","stepSeconds")]),to:form)
         addWide(row([field("Chờ tìm bài mới · giây","searchDelaySeconds"),field("Folder ảnh · trống dùng ảnh đi kèm","imagesFolder",width:330),button("Chọn folder…","choose-images",#selector(chooseImages))]),to:form)
+        addWide(row([label("Lọc bài trước khi comment giới thiệu"),field("Like tối thiểu","minPromotionLikes"),field("Hoặc số trả lời tối thiểu","minPromotionReplies"),field("Bài đăng trong vòng · giờ","maxPostAgeHours")]),to:form)
+        addWide(label("Bài mồi chỉ hỏi giá/xin link, bài trùng nội dung giữa nhiều tác giả và tác giả vừa được tài khoản khác comment trong 3 ngày luôn bị bỏ qua."),to:form)
         let idle = NSButton(checkboxWithTitle:"Cuộn nhẹ khi nghỉ",target:self,action:#selector(settingsEdited)), likes = NSButton(checkboxWithTitle:"Thả tim khi chờ · ngẫu nhiên 2–5 bài",target:self,action:#selector(settingsEdited)); checks["idleScroll"] = idle; checks["idleEngagement"] = likes; addWide(row([idle,likes]),to:form)
         let tag = NSButton(checkboxWithTitle:"Tag @hoanxu.app · sau mỗi 4 bài ảnh, thêm 1 bài chữ có tag",target:self,action:#selector(settingsEdited)); checks["tagHoanxu"] = tag; addWide(tag,to:form)
         let presetLine = NSBox(); presetLine.boxType = .separator; addWide(presetLine,to:form)
@@ -211,14 +213,15 @@ final class DesktopController: NSViewController, NSTableViewDataSource, NSTableV
     }
     func loadSettings(_ value: JSONObject) {
         let config = object(value["runConfig"])
-        for (key,input) in inputs { if ["keywords","presetName"].contains(key) { continue }; if key == "apiKey" { input.stringValue = "" } else if key.hasSuffix("Seconds") || key == "typingDelayMs" { input.stringValue = string(config[key]) } else { input.stringValue = string(value[key]) } }
+        for (key,input) in inputs { if ["keywords","presetName"].contains(key) { continue }; if key == "apiKey" { input.stringValue = "" } else if Self.runNumbers.contains(key) { input.stringValue = string(config[key]) } else { input.stringValue = string(value[key]) } }
         for (key,check) in checks { check.state = (config[key] as? Bool ?? (key == "idleEngagement")) ? .on : .off }
         dirty = false; saved.stringValue = "Đã lưu · áp dụng cho tất cả profile"; saved.textColor = .secondaryLabelColor
     }
+    static let runNumbers: Set<String> = ["typingDelayMs","stepSeconds","searchDelaySeconds","minPromotionLikes","minPromotionReplies","maxPostAgeHours"]
     func settingsBody() throws -> JSONObject {
         var value = object(snapshot["settings"]), config = object(value["runConfig"])
         for (key,input) in inputs {
-            if ["keywords","presetName"].contains(key) { continue }; if ["typingDelayMs","stepSeconds","searchDelaySeconds"].contains(key) { guard let n = Double(input.stringValue), n.isFinite, n >= 0 else { throw failure("\(key): nhập số không âm.") }; config[key] = n }
+            if ["keywords","presetName"].contains(key) { continue }; if Self.runNumbers.contains(key) { guard let n = Double(input.stringValue), n.isFinite, n >= 0 else { throw failure("\(key): nhập số không âm.") }; config[key] = n }
             else { value[key] = input.stringValue.trimmingCharacters(in:.whitespacesAndNewlines) }
         }
         for (key,check) in checks { config[key] = check.state == .on }

@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AutoRunner,AUTO_DEFAULTS,eligible,autoConfig,searchWaitMs,createCommentCycle,CYCLE_ACTIVE_MS,CYCLE_REST_MS} from './extension/auto-runner.js';
 const p={url:'https://www.threads.com/@shopper/post/abc',author:'shopper',text:'Mua sắm quần áo mới ở đâu đẹp các bạn?',images:[]};
+// Mỗi bài một tác giả khác: runner không comment cùng tác giả hai lần trong 3 ngày.
+const nth=i=>({...p,url:'https://www.threads.com/@shopper'+i+'/post/abc'+i,author:'shopper'+i});
 function fixture(){
  let saved,time=1000,receipts={},posts=0,checks=0;
  const deps={now:()=>time,random:()=>0,read:async()=>structuredClone(saved),write:async s=>{saved=structuredClone(s);},prepare:async()=>{},source:async()=>1,closeSource:async()=>{},newSource:async()=>9,replaceSource:async(old,options)=>{await options.onCreated(2);return 2;},schedule:async()=>{},clear:async()=>{},keepAlive:()=>1,endKeepAlive:()=>{},receipts:async()=>structuredClone(receipts),capture:async()=>({posts:[p,p],self:'me'}),scroll:async()=>{},idleScroll:async()=>{},refresh:async()=>{},savePosts:async()=>{},classify:async posts=>posts.map(p=>p.url),generate:async()=>({text:'response'}),post:async url=>{posts++;return receipts[url]={state:'posted',comment_url:'https://www.threads.com/@me/post/reply',verified_at:'2026-10-06T00:00:00Z'};},check:async url=>{checks++;return receipts[url];}};
@@ -49,7 +51,7 @@ test('temporary AI failure backs off and retries before any submission',async()=
 });
 
 test('cycle caps promotional sends at five and Stop cancels continuation',async()=>{
- const f=fixture();let index=0;f.deps.capture=async()=>({posts:[{...p,url:p.url+(index++)}],self:'me'});
+ const f=fixture();let index=0;f.deps.capture=async()=>({posts:[nth(index++)],self:'me'});
  await f.runner.start();for(let i=0;i<10;i++){f.advance();await f.runner.tick();}
  assert.equal(f.posts(),10);assert.equal(f.saved().stats.promotions,5);assert.equal(f.saved().stats.regular,5);await f.runner.stop();f.advance(CYCLE_ACTIVE_MS+CYCLE_REST_MS);await f.runner.tick();assert.equal(f.posts(),10);
 });
@@ -78,7 +80,7 @@ test('repeated progress is deduplicated and logs survive reopening runner',async
 
 test('AI receives full new posts without keyword matching, fresh search after each comment',async()=>{
  const f=fixture();let calls=0,scrolls=0;
- const second={...p,url:p.url+'two',text:'Bộ này mặc đi làm có hợp k? '+ 'nội dung đầy đủ '.repeat(100)};
+ const second={...p,url:'https://www.threads.com/@second/post/two',author:'second',text:'Bộ này mặc đi làm có hợp k? '+ 'nội dung đầy đủ '.repeat(100)};
  const rejected={...p,url:p.url+'three',text:'Hôm nay ngắm trời rồi về ngủ.'};
  f.deps.capture=async()=>({posts:[p,second,rejected],self:'me'});
  f.deps.classify=async(posts,topics)=>{calls++;if(calls===1){assert.equal(posts.length,3);assert.equal(posts[1].text,second.text);}else{assert.equal(posts.length,1);assert.equal(posts[0].url,second.url);}assert.equal(topics,AUTO_DEFAULTS.keywords);return calls===1?[p.url,second.url]:[second.url];};
@@ -206,7 +208,7 @@ test('random search interval varies around setting with bounded extremes',()=>{
 test('five to seven promotions with one or two regular replies fill a three-hour cycle, then rest three hours',async()=>{
  for(const random of [()=>0,()=>.99]){
   const f=fixture(),modes=[];let index=0,opened=0;const closed=[];f.deps.random=random;
-  f.deps.capture=async()=>({posts:[{...p,url:p.url+(index++)}],self:'me'});f.deps.generate=async(post,images,tag,kind)=>modes.push({images,tag,kind});f.deps.closeSource=async id=>closed.push(id);f.deps.newSource=async()=>{opened++;return 9;};
+  f.deps.capture=async()=>({posts:[nth(index++)],self:'me'});f.deps.generate=async(post,images,tag,kind)=>modes.push({images,tag,kind});f.deps.closeSource=async id=>closed.push(id);f.deps.newSource=async()=>{opened++;return 9;};
   await f.runner.start();const plan=structuredClone(f.saved().commentCycle);
   for(let i=0;i<plan.slots.length;i++){f.advance();await f.runner.tick();}
   assert.equal(f.saved().stats.promotions,random()===0?5:7);assert.equal(f.saved().stats.regular,random()===0?5:14);assert.equal(f.saved().sessionRest,undefined);assert.deepEqual(modes.map(m=>m.kind),plan.slots.map(s=>s.kind));assert.ok(modes.every(m=>m.images===(m.kind==='promotion')&&!m.tag));
@@ -220,7 +222,7 @@ test('Stop during four-hour rest cancels automatic reopening and idle actions',a
  await f.runner.start();f.advance(CYCLE_ACTIVE_MS);await f.runner.tick();assert.ok(f.saved().sessionRest);f.advance(1000);await f.runner.tick();assert.equal(idle,0);await f.runner.stop();f.advance(CYCLE_REST_MS);await f.runner.tick();assert.equal(opened,0);assert.equal(f.saved().status,'stopped');
 });
 test('random schedule persists on restart and ordinary replies never carry image or tag',async()=>{
- const f=fixture();let index=0;const modes=[];f.deps.capture=async()=>({posts:[{...p,url:p.url+(index++)}],self:'me'});f.deps.generate=async(post,images,tag,kind)=>modes.push({images,tag,kind});
+ const f=fixture();let index=0;const modes=[];f.deps.capture=async()=>({posts:[nth(index++)],self:'me'});f.deps.generate=async(post,images,tag,kind)=>modes.push({images,tag,kind});
  await f.runner.start({tagHoanxu:true});for(let i=0;i<8;i++){f.advance();await f.runner.tick();}
  assert.equal(f.saved().imageRepliesSinceTag,4);const original=f.saved().commentCycle;f.runner=new AutoRunner(f.deps);assert.deepEqual((await f.runner.load()).commentCycle,original);
  f.advance();await f.runner.tick();assert.deepEqual(modes.at(-1),{images:false,tag:true,kind:'promotion'});assert.equal(f.saved().imageRepliesSinceTag,0);
@@ -268,7 +270,7 @@ test('Stop while the source is opening cannot be overwritten by startup completi
 
 
 test('an uncertain send at the end of a cycle consumes its slot once and enters rest without a recheck loop',async()=>{
- const f=fixture();let index=0;f.deps.capture=async()=>({posts:[{...p,url:p.url+(index++)}],self:'me'});f.deps.post=async url=>f.receipts[url]={state:'unknown'};
+ const f=fixture();let index=0;f.deps.capture=async()=>({posts:[nth(index++)],self:'me'});f.deps.post=async url=>f.receipts[url]={state:'unknown'};
  await f.runner.start();f.advance();await f.runner.tick();assert.equal(f.saved().commentCycle.index,1);const persisted=f.saved().commentCycle;
  f.runner=new AutoRunner(f.deps);assert.deepEqual((await f.runner.load()).commentCycle,persisted);f.advance(persisted.endsAt-f.deps.now());await f.runner.tick();assert.ok(f.saved().sessionRest);assert.equal(f.checks(),1);assert.equal(f.saved().commentCycle.index,1);
 });

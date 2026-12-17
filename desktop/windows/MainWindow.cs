@@ -168,6 +168,8 @@ sealed class MainWindow : Window
         page.Children.Add(Note("Mỗi profile: ngẫu nhiên 5–7 lượt giới thiệu trong 3 giờ; sau mỗi lượt là 1–2 trả lời thông thường, sau đó đóng GPM nghỉ 3 giờ."));
         page.Children.Add(Row(Note("Nhịp thao tác trong mỗi lượt"), Field("Gõ mỗi ký tự · ms", "typingDelayMs", 255), Field("Chờ giữa thao tác · giây", "stepSeconds", 255)));
         page.Children.Add(Row(Field("Chờ tìm bài mới · giây", "searchDelaySeconds", 255), Field("Folder ảnh · trống dùng ảnh đi kèm", "imagesFolder", 430), Action("Chọn folder…", "choose-images", () => { var d = new OpenFolderDialog(); if (d.ShowDialog(this) == true) fields["imagesFolder"].Text = d.FolderName; })));
+        page.Children.Add(Row(Note("Lọc bài trước khi comment giới thiệu"), Field("Like tối thiểu", "minPromotionLikes", 170), Field("Hoặc số trả lời tối thiểu", "minPromotionReplies", 200), Field("Bài đăng trong vòng · giờ", "maxPostAgeHours", 200)));
+        page.Children.Add(Note("Bài mồi chỉ hỏi giá/xin link, bài trùng nội dung giữa nhiều tác giả và tác giả vừa được tài khoản khác comment trong 3 ngày luôn bị bỏ qua."));
         foreach (var (name, text) in new[] { ("tagHoanxu", "Tag @hoanxu.app · sau mỗi 4 bài ảnh, thêm 1 bài chữ có tag"), ("idleScroll", "Cuộn nhẹ khi nghỉ"), ("idleEngagement", "Thả tim khi chờ · ngẫu nhiên 2–5 bài") }) { var check = new CheckBox { Content = text, Margin = new(0, 0, 0, 12) }; check.Checked += (_, _) => Edited(); check.Unchecked += (_, _) => Edited(); checks[name] = check; page.Children.Add(check); }
         page.Children.Add(new Separator()); page.Children.Add(Note("Bộ cài đặt riêng · chỉ prompt và chủ đề · chọn cho từng profile"));
         page.Children.Add(Row(presetPicker, Action("Tạo bộ mới…", "new-preset", NewPreset), Action("Lưu bộ", "save-preset", SavePreset), Action("Xóa bộ", "delete-preset", DeletePreset)));
@@ -213,16 +215,17 @@ sealed class MainWindow : Window
     void FillSettings(JsonObject settings)
     {
         filling = true; var config = J.O(settings["runConfig"]);
-        foreach (var (name, field) in fields.Where(p => p.Key is not ("keywords" or "presetName"))) field.Text = J.S(name is "keywords" or "typingDelayMs" or "stepSeconds" or "searchDelaySeconds" ? config[name] : settings[name]);
+        foreach (var (name, field) in fields.Where(p => p.Key is not ("keywords" or "presetName"))) field.Text = J.S(name is "keywords" || RunNumbers.Contains(name) ? config[name] : settings[name]);
         model.Text = J.S(settings["model"]); key.Password = ""; foreach (var (name, check) in checks) check.IsChecked = config[name] == null ? name == "idleEngagement" : J.B(config[name]);
         filling = false; dirty = false; saved.Text = "Đã lưu · áp dụng cho tất cả profile"; saved.Foreground = Brushes.DimGray;
     }
+    static readonly HashSet<string> RunNumbers = new() { "typingDelayMs", "stepSeconds", "searchDelaySeconds", "minPromotionLikes", "minPromotionReplies", "maxPostAgeHours" };
     JsonObject SettingsBody()
     {
         var value = J.O(snapshot["settings"]).DeepClone().AsObject(); var config = J.O(value["runConfig"]).DeepClone().AsObject();
         foreach (var (name, field) in fields.Where(p => p.Key is not ("keywords" or "presetName")))
         {
-            if (name is "typingDelayMs" or "stepSeconds" or "searchDelaySeconds") { if (!double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) || !double.IsFinite(n) || n < 0) throw new Exception(name + ": nhập số không âm."); config[name] = n; }
+            if (RunNumbers.Contains(name)) { if (!double.TryParse(field.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) || !double.IsFinite(n) || n < 0) throw new Exception(name + ": nhập số không âm."); config[name] = n; }
             else value[name] = field.Text.Trim();
         }
         foreach (var (name, check) in checks) config[name] = check.IsChecked == true;

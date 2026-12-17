@@ -125,6 +125,9 @@ Nút **Mở** và **Mở trình duyệt** chỉ mở/kết nối profile GPM, kh
 - Tool đọc các bài trên bảng tin trang chủ, rồi AI chấm từng bài 0–100 theo **Chủ đề muốn tìm** của bộ đang dùng. Chủ đề là tiêu chí chính, xét theo ý nghĩa bài viết, không khớp chữ: bài chỉ nhắc từ khóa nhưng nội dung là tin tức, drama, tuyển dụng hay rao bán vẫn bị loại.
 - Mỗi chủ đề cách nhau bằng dấu phẩy. Viết chủ đề cụ thể (ví dụ "hỏi mua đồ", "săn voucher", "homestay Đà Lạt") sẽ chọn bài sát hơn chủ đề quá chung.
 - Lượt **giới thiệu** chỉ nhận bài từ 70 điểm: bài thuộc chủ đề và có nhu cầu mua, xin review, so sánh, săn sale hoặc trải nghiệm mua hàng. Lượt **trả lời thường** nhận bài từ 40 điểm: bài thuộc chủ đề nhưng không cần có cửa giới thiệu.
+- Trước khi gọi AI, tool tự bỏ các bài hay là bài ảo: bài ngắn chỉ hỏi giá, xin link, "ib"; ảnh sản phẩm kèm một câu hỏi mua ở đâu; nhiều tác giả đăng nội dung gần y hệt nhau; tác giả từng đăng bài mồi (chặn 30 ngày); tác giả đã được một tài khoản bất kỳ của mình comment trong 3 ngày. Danh sách tác giả này dùng chung cho mọi profile.
+- Lượt **giới thiệu** chỉ vào bài có người thật tương tác: mặc định từ 10 like hoặc 3 trả lời, đăng trong 24 giờ, chưa quá 150 trả lời. Bài mới đăng dưới 1 giờ có từ 3 lượt tương tác cũng được. Chỉnh ba số này ở **Lọc bài trước khi comment giới thiệu**. Lượt trả lời thường không cần ngưỡng tương tác.
+- Nhật ký ghi số bài bị lọc và lý do, ví dụ "Lọc trước AI: bỏ 12/30 bài (8 ít tương tác, 3 bài mồi hỏi giá/xin link, 1 đã comment tác giả này trong 3 ngày)". Mỗi bình luận đã đăng lưu kèm số like, trả lời, tuổi bài và điểm AI lúc comment để sau này thống kê.
 - Không có bài đạt điểm thì tool không bình luận bừa mà cuộn tìm tiếp. Nếu hết khung giờ của lượt mà vẫn chưa có bài phù hợp, lượt đó được bỏ qua.
 - Nhật ký ghi bài được chọn kèm điểm và chủ đề khớp, ví dụ "ưu tiên @abc 92 điểm · chủ đề săn sale". **Chạy thử · không đăng** cũng báo điểm, chủ đề và số bài đạt từng loại lượt.
 

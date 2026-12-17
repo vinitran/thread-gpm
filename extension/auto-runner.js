@@ -1,11 +1,12 @@
 import {MIN_SCORE} from './ai.js';
+import {QUALITY_DEFAULTS,screenPosts,droppedSummary,authorBlock,authorFromURL,mergeAuthorMemory,pruneAuthorMemory,REASONS} from './post-quality.js';
 const COMMENT_REST_MIN=120,COMMENT_REST_MAX=180;
 const LEGACY_TOPICS='mua sắm, mua đồ, mua quà, shopping, shopee, săn sale, đồ ăn, ăn gì, đặt đồ ăn, quán ăn, nhà hàng, trà sữa, thời trang, quần áo, outfit, phối đồ, váy, giày, túi xách';
-export const AUTO_DEFAULTS={minRestSeconds:COMMENT_REST_MIN,maxRestSeconds:COMMENT_REST_MAX,searchDelaySeconds:30,stepSeconds:2,idleScroll:true,tagHoanxu:false,typingDelayMs:60,keywords:'mua sắm online, hỏi mua đồ, xin review, đánh giá sản phẩm, so sánh sản phẩm, săn sale, mã giảm giá, voucher, freeship, giỏ hàng, chốt đơn, shopee, sàn S, tiktok shop, tíc tóc, lazada, mua quà, đồ gia dụng, đồ dùng học tập, phụ kiện điện thoại, mỹ phẩm, skincare, quần áo, thời trang, outfit, váy, giày, túi xách, đồ ăn đặt online'};
+export const AUTO_DEFAULTS={minRestSeconds:COMMENT_REST_MIN,maxRestSeconds:COMMENT_REST_MAX,searchDelaySeconds:30,stepSeconds:2,idleScroll:true,tagHoanxu:false,typingDelayMs:60,...QUALITY_DEFAULTS,keywords:'mua sắm online, hỏi mua đồ, xin review, đánh giá sản phẩm, so sánh sản phẩm, săn sale, mã giảm giá, voucher, freeship, giỏ hàng, chốt đơn, shopee, sàn S, tiktok shop, tíc tóc, lazada, mua quà, đồ gia dụng, đồ dùng học tập, phụ kiện điện thoại, mỹ phẩm, skincare, quần áo, thời trang, outfit, váy, giày, túi xách, đồ ăn đặt online'};
 export function autoConfig(input={}){
  const c={...AUTO_DEFAULTS,...input};if(c.keywords===LEGACY_TOPICS)c.keywords=AUTO_DEFAULTS.keywords;delete c.followBeforeComment;delete c.maxComments;delete c.minMinutes;delete c.maxMinutes;
  delete c.restAverageSeconds;c.minRestSeconds=COMMENT_REST_MIN;c.maxRestSeconds=COMMENT_REST_MAX;
- for(const [key,min,max] of [['searchDelaySeconds',1,180],['stepSeconds',.5,10],['typingDelayMs',0,500]])if(!Number.isFinite(c[key])||c[key]<min||c[key]>max)throw Error('Cấu hình tự động không hợp lệ: '+key);
+ for(const [key,min,max] of [['searchDelaySeconds',1,180],['stepSeconds',.5,10],['typingDelayMs',0,500],['minPromotionLikes',0,100000],['minPromotionReplies',0,10000],['maxPostAgeHours',1,720]])if(!Number.isFinite(c[key])||c[key]<min||c[key]>max)throw Error('Cấu hình tự động không hợp lệ: '+key);
  if(typeof c.tagHoanxu!=='boolean')throw Error('Tùy chọn tag không hợp lệ.');
  if(typeof c.idleScroll!=='boolean')throw Error('Chế độ cuộn khi nghỉ không hợp lệ.');
  if(c.idleEngagement!==undefined&&typeof c.idleEngagement!=='boolean')throw Error('Chế độ Thả tim khi nghỉ không hợp lệ.');
@@ -113,7 +114,7 @@ export class AutoRunner{
  async start(input){
   const epoch=this.stopEpoch;await this.load();if(epoch!==this.stopEpoch)return this.state;if(this.starting||this.running||['running','stopping'].includes(this.state.status))throw Error('Phiên tự động đang chạy.');
   const config=autoConfig(input);this.starting=true;try{await this.d.prepare();if(epoch!==this.stopEpoch)return this.state;const source=await this.d.source();if(epoch!==this.stopEpoch)return this.state;
-  this.state={commentCycle:createCommentCycle(this.d.now(),this.d.random),imageRepliesSinceTag:this.state.imageRepliesSinceTag||0,status:'running',config,source,current:null,queue:[],selectionBatch:null,needsScroll:false,idleEngagementHistory:this.state.idleEngagementHistory||{},history:Object.fromEntries(Object.entries(this.state.history||{}).filter(([,v])=>v.state!=='queued')),events:[],stats:{scanned:0,selected:0,posted:0,failed:0,unknown:0},authors:[],emptyScans:0,nextAt:this.d.now()+15000,startedAt:new Date(this.d.now()).toISOString()};
+  this.state={commentCycle:createCommentCycle(this.d.now(),this.d.random),imageRepliesSinceTag:this.state.imageRepliesSinceTag||0,status:'running',config,source,current:null,queue:[],selectionBatch:null,needsScroll:false,idleEngagementHistory:this.state.idleEngagementHistory||{},authorMemory:this.state.authorMemory||{},history:Object.fromEntries(Object.entries(this.state.history||{}).filter(([,v])=>v.state!=='queued')),events:[],stats:{scanned:0,selected:0,posted:0,failed:0,unknown:0},authors:[],emptyScans:0,nextAt:this.d.now()+15000,startedAt:new Date(this.d.now()).toISOString()};
   this.event('Bắt đầu chu kỳ 3 giờ · '+this.state.commentCycle.promotions+' lượt giới thiệu, sau mỗi lượt là 1–2 trả lời thông thường · sau đó nghỉ 3 giờ');await this.activity('waiting','Đang chờ trang chủ Threads tải xong');await this.scheduleNext();return this.state;}finally{this.starting=false;}
  }
  async stop(){this.stopEpoch++;await this.load();this.state.status=this.running?'stopping':'stopped';await this.activity(this.running?'stopping':'stopped',this.running?'Đã yêu cầu dừng · đang kết thúc thao tác hiện tại':'Đã dừng');await this.d.clear();return this.state;}
@@ -170,6 +171,21 @@ export class AutoRunner{
    await this.activity('waiting','Đã khôi phục tab · chờ trang chủ tải 15 giây rồi tìm bài mới');await this.scheduleNext();
   }catch(e){await this.finish(this.active()?'attention':'stopped','Không khôi phục được tab: '+e.message);}
  }
+ async authorMemory(receipts={}){
+  const s=this.state,fromReceipts={};
+  for(const [url,r] of Object.entries(receipts||{})){const author=authorFromURL(url),at=Date.parse(r?.verified_at||r?.clicked_at||r?.created_at||'');if(author&&Number.isFinite(at))fromReceipts[author]={commentedAt:Math.max(fromReceipts[author]?.commentedAt||0,at)};}
+  let shared={};try{shared=await this.d.authorMemory?.()||{};}catch(e){this.event('Chưa đọc được danh sách tác giả dùng chung: '+e.message);}
+  return mergeAuthorMemory(fromReceipts,s.authorMemory,shared);
+ }
+ async rememberAuthor(author,entry,reason){
+  if(!author)return;const s=this.state,now=this.d.now();
+  s.authorMemory=pruneAuthorMemory({...s.authorMemory,[author]:{...s.authorMemory?.[author],[entry]:now}},now);
+  try{await this.d.rememberAuthor?.({author,kind:entry==='baitAt'?'bait':'commented',reason:reason||null,at:now});}catch(e){this.event('Chưa ghi được tác giả vào danh sách dùng chung: '+e.message);}
+ }
+ rememberCommented(author){return this.rememberAuthor(author,'commentedAt');}
+ rememberBait(author,reason){return this.rememberAuthor(author,'baitAt',reason);}
+ // Số liệu của bài lúc comment, để sau này thống kê loại bài nào đáng comment.
+ postFacts(item){const p=item.post||{};return {kind:item.replyKind||'promotion',author:p.author||null,score:p.aiScore??null,topic:p.aiTopic||'',likes:p.engagement?.likes??null,replies:p.engagement?.replies??null,age_minutes:p.engagement?.age_minutes??null};}
  async settle(receipt){
   const s=this.state,item=s.current;
   if(!item.kindCounted&&['posted','sent_unverified'].includes(receipt.state)){const key=item.replyKind==='regular'?'regular':'promotions';s.stats[key]=(s.stats[key]||0)+1;item.kindCounted=true;}
@@ -178,8 +194,8 @@ export class AutoRunner{
    else if(item.withImages&&s.config.tagHoanxu)s.imageRepliesSinceTag=Math.min(4,(s.imageRepliesSinceTag||0)+1);
    item.tagCycleCounted=true;
   }
-  if(receipt.state==='posted'&&receipt.comment_url){if(item.rechecks||item.receiptCounted)s.stats.unknown=Math.max(0,s.stats.unknown-1);s.stats.posted++;s.authors.push(item.post.author);s.history[item.post.url]={state:'posted',comment_url:receipt.comment_url,time:receipt.verified_at};this.event('Đã đăng: '+receipt.comment_url);}
-  else if(receipt.state==='sent_unverified'){s.stats.sent=(s.stats.sent||0)+1;if(!item.receiptCounted&&!item.rechecks)s.stats.unknown++;s.history[item.post.url]={state:'sent_unverified',time:receipt.clicked_at};this.event('Đã bấm Post · chưa xác minh: '+item.post.url);}
+  if(receipt.state==='posted'&&receipt.comment_url){if(item.rechecks||item.receiptCounted)s.stats.unknown=Math.max(0,s.stats.unknown-1);s.stats.posted++;s.authors.push(item.post.author);s.history[item.post.url]={state:'posted',comment_url:receipt.comment_url,time:receipt.verified_at,...this.postFacts(item)};await this.rememberCommented(item.post.author);this.event('Đã đăng: '+receipt.comment_url);}
+  else if(receipt.state==='sent_unverified'){s.stats.sent=(s.stats.sent||0)+1;if(!item.receiptCounted&&!item.rechecks)s.stats.unknown++;s.history[item.post.url]={state:'sent_unverified',time:receipt.clicked_at,...this.postFacts(item)};await this.rememberCommented(item.post.author);this.event('Đã bấm Post · chưa xác minh: '+item.post.url);}
   else{
    if(!item.rechecks&&!item.receiptCounted)s.stats.unknown++;
    item.rechecks=(item.rechecks||0)+1;s.history[item.post.url]={state:'unknown'};
@@ -228,7 +244,7 @@ export class AutoRunner{
    if(!s.current){
     const slotKind=s.commentCycle.slots[s.commentCycle.index]?.kind==='regular'?'regular':'promotion',minScore=MIN_SCORE[slotKind];
     // A post queued for an ordinary reply is never reused for a promotion slot.
-    const weak=(s.queue||[]).filter(p=>(p.aiScore??100)<minScore);
+    const weak=(s.queue||[]).filter(p=>(p.aiScore??100)<minScore||(slotKind==='promotion'&&p.promotionReady===false));
     if(weak.length){for(const p of weak)s.history[p.url]={state:'ai-skipped',score:p.aiScore};s.queue=s.queue.filter(p=>!weak.includes(p));}
     if(!s.queue.length){
      if(s.needsScroll){
@@ -241,9 +257,14 @@ export class AutoRunner{
       const excludeURLs=[...new Set([...Object.keys(s.history),...Object.keys(receipts)])];
       const batch=await this.d.capture(s.source,excludeURLs);
       const unique=[...new Map(batch.posts.map(p=>[p.url,p])).values()];
-      const posts=unique.filter(p=>eligible(p,s.config,batch.self,s.history,receipts));
-      for(const p of unique)if(!posts.includes(p)&&!s.history[p.url])s.history[p.url]={state:'skipped'};
-      s.stats.scanned+=posts.length;
+      const fresh=unique.filter(p=>eligible(p,s.config,batch.self,s.history,receipts));
+      for(const p of unique)if(!fresh.includes(p)&&!s.history[p.url])s.history[p.url]={state:'skipped'};
+      s.stats.scanned+=fresh.length;
+      // Lọc trước AI: bài mồi/seeding, tác giả cần tránh và (lượt giới thiệu) bài ít tương tác thật.
+      const screened=screenPosts(fresh,{now:this.d.now(),kind:slotKind,config:s.config,memory:await this.authorMemory(receipts)}),posts=screened.keep;
+      for(const {post,reason} of screened.dropped){s.history[post.url]={state:'filtered',reason};s.stats.filtered=(s.stats.filtered||0)+1;}
+      for(const {author,reason} of screened.baitAuthors)await this.rememberBait(author,reason);
+      if(screened.dropped.length)this.event(`Lọc trước AI: bỏ ${screened.dropped.length}/${fresh.length} bài (${droppedSummary(screened.dropped)})`);
       pending=s.selectionBatch={posts,batch,retries:0};await this.d.savePosts(batch);await this.save();
      }
      if(!this.active())return;
@@ -257,7 +278,7 @@ export class AutoRunner{
       if(picks.some(p=>!allowed.has(p?.url)||!Number.isFinite(p.score)))throw Error('AI lọc bài trả URL không thuộc nhóm đang xét.');
       const scores=new Map(picks.map(p=>[p.url,p])),byURL=new Map(pending.posts.map(p=>[p.url,p]));
       const fit=[...scores.values()].filter(p=>p.score>=minScore).sort((a,b)=>b.score-a.score);
-      selected=fit.map(p=>({...byURL.get(p.url),aiScore:p.score,aiTopic:p.topic||''}));
+      const authorsSeen=new Set();selected=fit.map(p=>({...byURL.get(p.url),aiScore:p.score,aiTopic:p.topic||''})).filter(p=>!p.author||!authorsSeen.has(p.author)&&authorsSeen.add(p.author));
       const chosen=new Set(fit.map(p=>p.url));
       for(const p of pending.posts)s.history[p.url]={state:chosen.has(p.url)?'queued':'ai-skipped',...(scores.has(p.url)?{score:scores.get(p.url).score}:{})};
      }
@@ -274,6 +295,8 @@ export class AutoRunner{
      }
     }
     const post=s.queue.shift();
+    const blocked=authorBlock(post.author,await this.authorMemory(receipts),this.d.now());
+    if(blocked&&!receipts[post.url]){s.history[post.url]={state:'filtered',reason:blocked};s.nextAt=this.d.now()+2000;await this.activity('waiting','Bỏ qua bài của @'+post.author+' · '+REASONS[blocked]);await this.scheduleNext();return;}
     if(receipts[post.url]){s.nextAt=this.d.now()+searchWaitMs(s.config.searchDelaySeconds,this.d.random);await this.activity('waiting','Bỏ qua bài đã gửi · chờ lượt tiếp theo');await this.scheduleNext();return;}
     const slot=s.commentCycle.slots[s.commentCycle.index];
     s.current={post,phase:'generating',replyKind:slot.kind,cycleIndex:s.commentCycle.index,withImages:slot.kind==='promotion'};await this.save();
